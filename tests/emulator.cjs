@@ -130,13 +130,31 @@ async function main() {
     await confirm(a);
     await b.waitForFunction(()=>!S.transactions.some(row=>row.id==='v2_new-item'));
 
-    await a.getByRole('button',{name:'Planejar',exact:true}).click();
-    await a.getByRole('heading',{name:'Projeção de 12 meses'}).waitFor();
-    assert.equal(await a.locator('#v2Months tbody tr').count(),12);
+    const nav = a.getByRole('navigation',{name:'Navegação principal'});
+    await nav.getByRole('button',{name:'Início',exact:true}).click();
+    const quick = a.getByRole('navigation',{name:'Acesso rápido aos recursos'});
+    const projection = quick.getByRole('button',{name:'Projeção de caixa',exact:true});
+    assert.ok((await projection.boundingBox()).y < 450);
+    const assetVersions = await a.evaluate(() => Array.from(document.querySelectorAll('link[rel=stylesheet], script[src]'))
+      .map(node => new URL(node.href || node.src))
+      .filter(url => url.origin===location.origin).map(url => url.searchParams.get('v')));
+    assert.ok(assetVersions.length >= 6 && assetVersions.every(Boolean));
+    await projection.click();
+    const projectionTable = a.getByRole('region',{name:'Projeção mês a mês'});
+    assert.equal(await projectionTable.locator('tbody tr').count(),12);
+    assert.deepEqual((await projectionTable.getByRole('columnheader').allTextContents()).slice(0,3),
+      ['Mês','Saldo final','Menor saldo']);
     await a.locator('#v2CashScope').selectOption('joint');
+    assert.match(await projectionTable.locator('tbody tr').first().innerText(),/500,00/);
+    await a.getByRole('button',{name:'Fluxo de caixa',exact:true}).click();
     assert.match(await a.locator('#v2CashSummary').innerText(),/500,00/);
     await a.locator('#v2CashScope').selectOption('me');
-    await a.getByRole('button',{name:'Posso comprar?',exact:true}).click();
+
+    await nav.getByRole('button',{name:'Início',exact:true}).click();
+    await quick.getByRole('button',{name:'Todos os recursos'}).click();
+    await a.getByRole('button',{name:'ChatGPT — Meu assistente financeiro'}).waitFor();
+    await nav.getByRole('button',{name:'Início',exact:true}).click();
+    await quick.getByRole('button',{name:'Posso comprar?',exact:true}).click();
     await a.locator('#v2BuyForm input[name=desc]').fill('Compra simulada');
     await a.locator('#v2BuyForm input[name=amount]').fill('101.01');
     await a.locator('#v2BuyForm select[name=card]').selectOption('test_card');
@@ -206,6 +224,9 @@ async function main() {
       await Promise.all([a,b].map(page=>page.evaluate(async()=>{ hideToast(); await document.fonts.ready; })));
       await b.screenshot({path:resolve(dir,'novais-inicio-desktop.png'),animations:'disabled'});
       await a.screenshot({path:resolve(dir,'novais-inicio-celular.png'),animations:'disabled'});
+      await projection.click();
+      await a.screenshot({path:resolve(dir,'novais-planejar-projecao-celular.png'),animations:'disabled'});
+      await nav.getByRole('button',{name:'Início',exact:true}).click();
       await a.locator('.home-month').evaluate(card=>window.scrollTo(0,card.offsetTop-76));
       await a.screenshot({path:resolve(dir,'novais-projecoes-celular.png'),animations:'disabled'});
       await b.getByRole('button',{name:'Alternar tema'}).click();

@@ -165,7 +165,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .home-inline-metrics .home-unavailable { font-size:.93rem; color:var(--text2); }
 .home-card .workspace-metrics div { background:var(--home-metric-bg); }
 .home-month .workspace-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
-.home-outlook [data-v2-action="forecastMonth"] { margin-top:.75rem; background:var(--purple-bg); color:var(--purple2); }
 .home-math { margin-top:.8rem; border-top:1px solid var(--border); color:var(--text2); }
 .home-math summary { color:var(--purple2); min-height:2.75rem; }
 .home-math ul { font-size:.9rem; margin:.25rem 0 .4rem; }
@@ -188,3 +187,16 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .avatar-fallback { width:1.18rem; height:1.18rem; fill:none; stroke:var(--purple2); stroke-width:1.7; stroke-linecap:round; }
 .user-avatar:is(:not([src]),[src=""]) { display:none; }
 .top-btn:has(.user-avatar[src]:not([src=""])) .avatar-fallback { display:none; }
+.home-feature-links { display:flex; flex-wrap:wrap; gap:.55rem; margin-top:1rem; }
+.home-feature-links button { color:var(--purple2); background:var(--purple-bg); }
+.home-feature-links [data-id="Forecast"] { border-color:var(--purple); }
+.home-outlook .workspace-actions button { color:var(--purple2); background:var(--purple-bg); }
+.plan-scope { max-width:20rem; }
+.forecast-scroll-hint { display:none; }
+.forecast-table tbody th { min-width:4.8rem; white-space:nowrap; }
+@media (max-width: 580px) {
+  .home-feature-links, .plan-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .home-feature-links [data-id="Forecast"] { grid-column:1 / -1; }
+  .home-feature-links button, .plan-tabs button { text-align:center; padding-inline:.5rem; }
+  .forecast-scroll-hint { display:block; }
+}

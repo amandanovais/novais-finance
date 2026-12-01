@@ -33,6 +33,11 @@ window.V2 = (() => {
     element.innerHTML = markup;
     if (rows.some(row => row[0] === before)) element.value = before;
   };
+  const openPlan = name => {
+    selectPlanPanel(name);
+    goPage('Plan');
+    byId('planTitle').focus({preventScroll:true});
+  };
   const button = (label, action, id = '') =>
     '<button type="button" data-v2-action="' + action + '" data-id="' + text(id) + '">' + text(label) + '</button>';
   const categories = () => getAllCats().filter(row => !['fatura','investimento'].includes(row.id)).map(c => [c.id, c.name]);
@@ -97,6 +102,11 @@ window.V2 = (() => {
       <header class="workspace-heading home-heading">
         <p>${text(new Date().toLocaleDateString('pt-BR',{ weekday:'long', day:'numeric', month:'long' }))}</p>
         <h1>Minha visão financeira</h1>
+        <nav class="home-feature-links" aria-label="Acesso rápido aos recursos">
+          ${button('Projeção de caixa', 'planPanel', 'Forecast')}
+          ${button('Posso comprar?', 'planPanel', 'Buy')}
+          ${button('Todos os recursos', 'shortcut', 'More')}
+        </nav>
       </header>
       <div class="home-grid">
         <article class="workspace-card home-card home-cash">
@@ -140,7 +150,10 @@ window.V2 = (() => {
             ${focus('Falta para evitar o pior déficit', cash.needed, cash.needed ? 'home-risk-value' : '')}
           </dl>
           ${cash.firstDeficit ? '<p class="home-note home-warning">Primeiro saldo negativo em <strong>' + exactDate(cash.firstDeficit.date) + '</strong></p>' : ''}
-          ${cash.needed ? button('Ver mês do menor saldo', 'forecastMonth', cash.lowestDate.slice(0,7)) : ''}
+          <div class="workspace-actions">
+            ${button('Ver projeção mês a mês', 'planPanel', 'Forecast')}
+            ${cash.needed ? button('Ver mês do menor saldo', 'forecastMonth', cash.lowestDate.slice(0,7)) : ''}
+          </div>
           <details class="home-math">
             <summary>Como calculamos esses valores</summary>
             <ul>
@@ -207,9 +220,15 @@ window.V2 = (() => {
       .map(row => [String(row.id), row.desc + ' · ' + row.originalDate])]);
     byId('v2ApplyMove').hidden = !move;
     if (!pending) draw(daily);
+  }
+
+  function renderForecast() {
+    const today = td();
+    const scope = byId('v2CashScope').value || 'me';
+    byId('v2ForecastSimulation').hidden = !move;
     const forecast = F.months(S,today,{scope,moves:move ? { [move.id]:move.date } : {}});
-    set('v2Months', table(['Mês','Receitas futuras','Parte estimada','Saídas futuras','Dívidas a pagar','Saldo final','Menor saldo'],
-      forecast.map(row => [row.month,money(row.income),money(row.estimated),money(row.outflow),money(row.debt),money(row.end),money(row.lowest)]),
+    set('v2Months', table(['Mês','Saldo final','Menor saldo','Receitas futuras','Parte estimada','Saídas futuras','Dívidas a pagar'],
+      forecast.map(row => [row.month,money(row.end),money(row.lowest),money(row.income),money(row.estimated),money(row.outflow),money(row.debt)]),
       'Projeção de caixa a partir de hoje'));
     const debts = [
       ...F.agreements(S,true).map(row => ({...row, group:'a_' + row.acordoId, label:S.acordos.find(a => a.id === row.acordoId)?.name || row.desc, amountCents:-F.unit(row,scope)})),
@@ -493,18 +512,25 @@ window.V2 = (() => {
       choices(byId('v2CashScope'),owners.length>1 ? [...owners,['combined',labels.combined]] : owners);
       choices(byId('v2BuyCard'),[['','Débito ou Pix'],...S.cards.filter(card=>!card.archived).map(row=>[String(row.id),row.name])]);
       if (activePanel==='Cash') renderCash();
+      if (activePanel==='Forecast') renderForecast();
       if (activePanel==='Cycle') renderCycles();
       if (activePanel==='Buy') renderWishes();
       if (activePanel==='Protect') renderProtect();
     }
   }
 
-  function panel(name) {
+  function selectPlanPanel(name) {
     activePanel = name;
-    ['Cash','Cycle','Buy','Protect'].forEach((key,i)=>{
-      byId('v2'+key).hidden = name !== key;
-      document.querySelectorAll('.workspace-tabs button')[i].setAttribute('aria-pressed', String(name===key));
+    document.querySelectorAll('[data-plan-panel]').forEach(control=>{
+      const active = name === control.dataset.planPanel;
+      byId(control.getAttribute('aria-controls')).hidden = !active;
+      control.setAttribute('aria-pressed', String(active));
     });
+    byId('v2PlanScope').hidden = !['Cash','Forecast'].includes(name);
+  }
+
+  function panel(name) {
+    selectPlanPanel(name);
     render();
   }
   function togglePrivacy() {
@@ -740,11 +766,14 @@ window.V2 = (() => {
 
   const actions = {
     undo:undoAction,
-    shortcut:id=>{ if (Object.hasOwn(shortcuts,id)) goPage(id); },
+    shortcut:id=>{
+      if (id === 'Plan') openPlan('Cash');
+      else if (id === 'More' || Object.hasOwn(shortcuts,id)) goPage(id);
+    },
+    planPanel:openPlan,
     forecastMonth:month=>{
       byId('v2CashMonth').value = month;
-      panel('Cash');
-      goPage('Plan');
+      openPlan('Cash');
     },
     removeRecon:index=>{ reconItems.splice(Number(index),1); renderReconcile(); },
     cycle:id=>{

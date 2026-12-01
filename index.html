@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js"></script>
-<script src="./js/storage.js"></script>
-<script src="./js/operations.js"></script>
-<script src="./js/statements.js"></script>
+<script src="./js/finance.js?v=20261201-mobile"></script>
+<script src="./js/storage.js?v=20261201-mobile"></script>
+<script src="./js/operations.js?v=20261201-mobile"></script>
+<script src="./js/statements.js?v=20261201-mobile"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -659,7 +659,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css">
+<link rel="stylesheet" href="./v2.css?v=20261201-mobile">
 </head>
 <body data-theme="dark">
 
@@ -1045,19 +1045,22 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 </div>
 
 <section class="page workspace-page" id="pagePlan" aria-labelledby="planTitle">
-  <header class="workspace-heading"><h1 id="planTitle">Planejar</h1><p>Antecipe compromissos e simule decisões antes de movimentar o dinheiro.</p></header>
-  <div class="workspace-tabs" aria-label="Áreas de planejamento">
-    <button type="button" onclick="V2.panel('Cash')">Fluxo de caixa</button>
-    <button type="button" onclick="V2.panel('Cycle')">Ciclos e limites</button>
-    <button type="button" onclick="V2.panel('Buy')">Posso comprar?</button>
-    <button type="button" onclick="V2.panel('Protect')">Reserva e viagens</button>
+  <header class="workspace-heading"><h1 id="planTitle" tabindex="-1">Planejar</h1><p>Antecipe compromissos e simule decisões antes de movimentar o dinheiro.</p></header>
+  <div class="workspace-tabs plan-tabs" role="group" aria-label="Áreas de planejamento">
+    <button type="button" data-plan-panel="Cash" aria-controls="v2Cash" aria-pressed="true" onclick="V2.panel('Cash')">Fluxo de caixa</button>
+    <button type="button" data-plan-panel="Forecast" aria-controls="v2Forecast" aria-pressed="false" onclick="V2.panel('Forecast')">Projeção de 12 meses</button>
+    <button type="button" data-plan-panel="Cycle" aria-controls="v2Cycle" aria-pressed="false" onclick="V2.panel('Cycle')">Ciclos e limites</button>
+    <button type="button" data-plan-panel="Buy" aria-controls="v2Buy" aria-pressed="false" onclick="V2.panel('Buy')">Posso comprar?</button>
+    <button type="button" data-plan-panel="Protect" aria-controls="v2Protect" aria-pressed="false" onclick="V2.panel('Protect')">Reserva e viagens</button>
+  </div>
+  <div class="workspace-fields plan-scope" id="v2PlanScope">
+    <label>Conta analisada<select id="v2CashScope" onchange="V2.render()"></select></label>
   </div>
   <div id="v2Cash">
     <article class="workspace-card">
       <h2>Calendário financeiro</h2>
       <div class="workspace-fields">
         <label>Mês de análise<input id="v2CashMonth" type="month" onchange="V2.render()"></label>
-        <label>Visão<select id="v2CashScope" onchange="V2.render()"></select></label>
       </div>
       <div id="v2CashSummary"></div>
       <div class="workspace-chart"><canvas id="v2CashChart" role="img" aria-label="Saldo diário projetado. Os dados estão na tabela abaixo."></canvas></div>
@@ -1070,7 +1073,14 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
         <button type="button" id="v2ApplyMove" onclick="V2.applyMove()" hidden>Confirmar nova data</button>
       </form>
     </article>
-    <article class="workspace-card"><h2>Projeção de 12 meses</h2><div id="v2Months" class="workspace-table"></div></article>
+  </div>
+  <div id="v2Forecast" hidden>
+    <article class="workspace-card">
+      <h2>Projeção de 12 meses</h2>
+      <p id="v2ForecastSimulation" hidden>A projeção inclui a mudança de vencimento que você está simulando.</p>
+      <p class="forecast-scroll-hint">Deslize a tabela para ver entradas e saídas.</p>
+      <div id="v2Months" class="workspace-table forecast-table" tabindex="0" role="region" aria-label="Projeção mês a mês"></div>
+    </article>
     <article class="workspace-card"><h2>Término de dívidas e parcelamentos</h2><div id="v2Debt"></div></article>
     <article class="workspace-card"><h2>Simular mudança de renda</h2>
       <form id="v2IncomeForm" class="workspace-fields"><label>Variação mensal (R$)<input name="amount" type="number" step=".01" required></label><label>A partir de<input name="month" type="month" required></label><button type="submit">Simular renda</button></form>
@@ -5264,6 +5274,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js"></script>
+<script src="./js/workspace.js?v=20261201-mobile"></script>
 </body>
 </html>
