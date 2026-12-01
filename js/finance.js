@@ -166,37 +166,39 @@
     const future = [...recorded.filter(row => !realized(row, today)), ...invoiceEntries(state),
       ...agreements(state), ...optional, ...travel]
       .filter(row => validDate(row.date))
-      .map(row => ({ ...row, originalDate: row.date, date: moves[row.id] || row.date,
+      .map(row => ({ ...row, originalDate: row.date, date: moves[row.id] || state.v2?.dueOverrides?.[row.id] || row.date,
         amountCents: unit(row, scope) }))
       .filter(row => row.amountCents && row.date <= until && (row.date >= today || row.amountCents < 0))
       .map(row => ({ ...row, date: row.date < today ? today : row.date }))
       .sort((a, b) => a.date.localeCompare(b.date) ||
         Number(b.amountCents > 0) - Number(a.amountCents > 0) || compare(a, b));
     const entries = future.map(row => ({ ...row, balance: balance += row.amountCents }));
-    const lowest = Math.min(current, ...entries.map(row => row.balance));
+    const lowest = entries.reduce((minimum,row) => Math.min(minimum,row.balance),current);
     const firstDeficit = current < 0 ? { date: today, balance: current } : entries.find(row => row.balance < 0);
-    const recovery = firstDeficit && entries.find(row => row.date >= firstDeficit.date &&
-      row.balance >= 0 && entries.slice(entries.indexOf(row) + 1).every(next => next.balance >= 0));
-    const nextIncome = entries.find(row => row.amountCents > 0 && !internal(row) &&
-      (row.cycleId || row.category === 'salario')) || entries.find(row => row.amountCents > 0 && !internal(row));
+    const lastDeficit = entries.findLastIndex(row => row.balance < 0);
+    const recovery = firstDeficit && entries[lastDeficit + 1]?.balance >= 0 ? entries[lastDeficit + 1] : null;
+    const nextIncome = entries.find(row => row.amountCents > 0 && !internal(row) && kind(row) !== 'refund' &&
+      (row.cycleId || row.category === 'salario')) || entries.find(row => row.amountCents > 0 && !internal(row) && kind(row) !== 'refund');
     const committed = -entries.filter(row => row.amountCents < 0 && (!nextIncome || row.date <= nextIncome.date))
       .reduce((total, row) => total + row.amountCents, 0);
     const margin = Math.max(0, Number(state.v2?.marginCents) || 0);
+    const pendingBalance = (state.v2?.reconciliations || []).some(row => !row.superseded && row.remainingCents &&
+      (row.owner === scope || scope === 'combined'));
     return { current, running, actual, entries, lowest, firstDeficit, recovery, nextIncome, committed,
-      needed: Math.max(0, -lowest), safe: Math.max(0, lowest - margin), end: balance, margin, scope };
+      needed: Math.max(0, -lowest), safe: pendingBalance ? 0 : Math.max(0, lowest - margin), end: balance, margin, scope };
   }
   function monthly(state, month, today, scope = 'me') {
     const totals = { income: 0, expense: 0, expected: 0, plannedExpense: 0 };
     for (const row of state.transactions || []) {
       if (!validDate(row.date) || (row.budgetMonth || row.date.slice(0, 7)) !== month || internal(row)) continue;
       const amount = unit(row, scope);
-      if (amount > 0) totals[realized(row, today) ? 'income' : 'expected'] += amount;
+      if (amount > 0 && kind(row) !== 'refund') totals[realized(row, today) ? 'income' : 'expected'] += amount;
       else totals[realized(row, today) ? 'expense' : 'plannedExpense'] += amount;
     }
     return totals;
   }
   function categorySpend(state, category, from, until, today, scope = 'me') {
-    const direct = (state.transactions || []).filter(row => row.amount < 0 && row.date >= from && row.date <= until &&
+    const direct = (state.transactions || []).filter(row => (row.amount < 0 || kind(row) === 'refund') && row.date >= from && row.date <= until &&
       row.category === category && kind(row) !== 'invoice' && !internal(row))
       .reduce((sum, row) => sum - unit(row, scope), 0);
     const credit = (state.cardPurchases || []).filter(row => row.category === category && row.date >= from &&
@@ -212,6 +214,22 @@
       .map(row => row.date).sort().at(-1);
     return spending ? daysBetween(spending, today) : daysBetween(observed[0], today) + 1;
   }
+  function investmentAmount(state, asset, date) {
+    if (validDate(asset.startDate) && asset.startDate > date) return 0;
+    return Math.max(0, (state.investMovements || []).filter(row => row.investmentId === asset.id &&
+      validDate(row.date) && row.date <= date).reduce((sum,row) =>
+      sum + (row.type === 'withdraw' ? -1 : 1) * cents(row.amount), cents(asset.amount)));
+  }
+  function wealthHistory(state, today, scope = 'me', count = 6) {
+    return Array.from({length:count},(_,i) => {
+      const end = i === count - 1 ? today : monthEnd(plusMonths(today,i-count+1));
+      const actual = (state.transactions || []).filter(row => validDate(row.date) && realized(row,end));
+      const bank = actual.reduce((sum,row) => sum + unit(row,scope),startBalance(state,scope));
+      const invested = (state.investments || []).filter(row => scope === 'combined' || (row.owner || 'me') === scope)
+        .reduce((sum,row) => sum + investmentAmount(state,row,end),0);
+      return { month:end.slice(0,7), bank, invested, gross:bank+invested };
+    });
+  }
   function months(state, today, options = {}) {
     const start = today.slice(0, 7) + '-01';
     const forecast = ledger(state, today, monthEnd(plusMonths(start, 11)), options);
@@ -222,7 +240,7 @@
       const opening = balance;
       for (const row of entries) balance = row.balance;
       return { month, opening, end: balance, lowest: Math.min(opening, ...entries.map(row => row.balance)),
-        income: entries.filter(row => row.amountCents > 0 && !internal(row)).reduce((sum, row) => sum + row.amountCents, 0),
+        income: entries.filter(row => row.amountCents > 0 && !internal(row) && kind(row) !== 'refund').reduce((sum, row) => sum + row.amountCents, 0),
         outflow: -entries.filter(row => row.amountCents < 0).reduce((sum, row) => sum + row.amountCents, 0),
         debt: -entries.filter(row => ['invoice', 'agreement'].includes(kind(row))).reduce((sum, row) => sum + row.amountCents, 0),
         estimated: entries.filter(row => row.estimated).reduce((sum, row) => sum + row.amountCents, 0) };
@@ -230,5 +248,5 @@
   }
   return { cents, brl, validDate, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
     cardInstallments, invoiceEntries, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
-    monthly, categorySpend, noSpendDays, months };
+    monthly, categorySpend, noSpendDays, investmentAmount, wealthHistory, months };
 });

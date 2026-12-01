@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -10,6 +10,9 @@
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
 <script src="./js/finance.js"></script>
+<script src="./js/storage.js"></script>
+<script src="./js/operations.js"></script>
+<script src="./js/statements.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -656,6 +659,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
+<link rel="stylesheet" href="./v2.css">
 </head>
 <body data-theme="dark">
 
@@ -682,8 +686,9 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   <div class="topbar-brand">NovAI<span>$</span></div>
   <div class="topbar-right">
     <div class="sync-dot" id="syncDot"></div>
-    <div class="top-btn" id="themeBtn" onclick="toggleTheme()">🌙</div>
-    <img class="user-avatar" id="userAvatar" src="" onclick="doLogout()" title="Sair">
+    <button class="top-btn" id="privacyBtn" type="button" onclick="V2.togglePrivacy()" aria-pressed="false" aria-label="Ocultar valores">Ocultar valores</button>
+    <button class="top-btn" id="themeBtn" type="button" onclick="toggleTheme()" aria-label="Alternar tema">🌙</button>
+    <button type="button" class="top-btn" onclick="doLogout()" aria-label="Sair da conta"><img class="user-avatar" id="userAvatar" alt=""></button>
   </div>
 </div>
 
@@ -691,6 +696,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
      HOME
 ════════════════════════════════════════ -->
 <div class="page active" id="pageHome">
+  <div id="v2Dashboard" class="workspace-page"></div>
   <!-- Hero saldo -->
   <div class="balance-hero">
     <div class="hero-label">Saldo Atual</div>
@@ -810,6 +816,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
      CARTÕES
 ════════════════════════════════════════ -->
 <div class="page" id="pageCards">
+  <div id="v2CardsSummary" class="workspace-page"></div>
   <div id="cardsContent"></div>
 </div>
 
@@ -1029,34 +1036,193 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     <input type="file" id="importFile" accept=".json" style="display:none" onchange="importBackup(this)">
   </div>
 
-  <div class="section-title">⚠️ Perigo</div>
-  <div class="settings-section"><button class="btn-danger" onclick="clearAll()">🗑️ Apagar tudo</button></div>
   <div class="settings-section" style="margin-top:20px;text-align:center">
     <button class="btn-secondary" onclick="doLogout()">🚪 Sair da conta</button>
   </div>
 </div>
+
+<section class="page workspace-page" id="pagePlan" aria-labelledby="planTitle">
+  <header class="workspace-heading"><h1 id="planTitle">Planejar</h1><p>Antecipe compromissos e simule decisões antes de movimentar o dinheiro.</p></header>
+  <div class="workspace-tabs" aria-label="Áreas de planejamento">
+    <button type="button" onclick="V2.panel('Cash')">Fluxo de caixa</button>
+    <button type="button" onclick="V2.panel('Cycle')">Ciclos e limites</button>
+    <button type="button" onclick="V2.panel('Buy')">Posso comprar?</button>
+    <button type="button" onclick="V2.panel('Protect')">Reserva e viagens</button>
+  </div>
+  <div id="v2Cash">
+    <article class="workspace-card">
+      <h2>Calendário financeiro</h2>
+      <div class="workspace-fields">
+        <label>Mês de análise<input id="v2CashMonth" type="month" onchange="V2.render()"></label>
+        <label>Visão<select id="v2CashScope" onchange="V2.render()"></select></label>
+      </div>
+      <div id="v2CashSummary"></div>
+      <div class="workspace-chart"><canvas id="v2CashChart" role="img" aria-label="Saldo diário projetado. Os dados estão na tabela abaixo."></canvas></div>
+      <details><summary>Saldos por dia</summary><div id="v2Daily" class="workspace-table"></div></details>
+      <details open><summary>Movimentações do mês</summary><div id="v2CashRows" class="workspace-table"></div></details>
+      <form id="v2MoveDateForm" class="workspace-fields">
+        <label>Conta prevista<select name="entry" id="v2MoveEntry"></select></label>
+        <label>Nova data<input type="date" name="date" required></label>
+        <button type="submit">Simular data</button><button type="button" onclick="V2.clearMove()">Limpar simulação</button>
+        <button type="button" id="v2ApplyMove" onclick="V2.applyMove()" hidden>Confirmar nova data</button>
+      </form>
+    </article>
+    <article class="workspace-card"><h2>Projeção de 12 meses</h2><div id="v2Months" class="workspace-table"></div></article>
+    <article class="workspace-card"><h2>Término de dívidas e parcelamentos</h2><div id="v2Debt"></div></article>
+    <article class="workspace-card"><h2>Simular mudança de renda</h2>
+      <form id="v2IncomeForm" class="workspace-fields"><label>Variação mensal (R$)<input name="amount" type="number" step=".01" required></label><label>A partir de<input name="month" type="month" required></label><button type="submit">Simular renda</button></form>
+      <div id="v2IncomeResult" aria-live="polite"></div>
+    </article>
+  </div>
+  <div id="v2Cycle" hidden>
+    <article class="workspace-card"><h2>Ciclos salariais</h2><div id="v2Cycles"></div>
+      <form id="v2CycleForm" class="workspace-fields">
+        <label>Nome<input name="name" maxlength="100" required></label><label>Titular<select name="owner" data-v2-owners></select></label>
+        <label>Dia do mês<input name="day" type="number" min="1" max="31" required></label>
+        <label>Valor líquido (R$)<input name="amount" type="number" min=".01" step=".01" required></label>
+        <label class="workspace-check"><input type="checkbox" name="estimate" checked> Estimar recebimentos futuros</label>
+        <button type="submit">Salvar ciclo</button>
+      </form>
+      <form id="v2LinkCycle" class="workspace-fields">
+        <label>Recebimento<select name="tx" id="v2LinkTx" required></select></label><label>Ciclo<select name="cycle" id="v2LinkOptions" required></select></label>
+        <label>Mês do orçamento<input name="month" type="month" required></label><button type="submit">Vincular recebimento</button>
+      </form>
+    </article>
+    <article class="workspace-card"><h2>Margens de segurança</h2>
+      <form id="v2Settings" class="workspace-fields">
+        <label>Margem de caixa (R$)<input name="margin" type="number" min="0" step=".01" required></label>
+        <label>Limite semanal (R$)<input name="weekly" type="number" min="0" step=".01" required></label>
+        <label>Reserva protegida (R$)<input name="reserve" type="number" min="0" step=".01" required></label>
+        <button type="submit">Salvar limites</button>
+      </form>
+    </article>
+    <article class="workspace-card"><h2>Orçamentos por categoria</h2><div id="v2Envelopes"></div>
+      <form id="v2BudgetForm" class="workspace-fields"><label>Categoria<select name="category" data-v2-categories></select></label>
+        <label>Período<select name="period"><option value="monthly">Mensal</option><option value="weekly">Semanal</option><option value="cycle">Ciclo salarial</option></select></label>
+        <label>Limite (R$)<input name="amount" type="number" min=".01" step=".01" required></label>
+        <label>Alertas em %<input name="thresholds" value="50,75,90,100" required></label><button type="submit">Salvar orçamento</button>
+      </form>
+    </article>
+  </div>
+  <div id="v2Buy" hidden>
+    <article class="workspace-card"><h2>Posso comprar?</h2>
+      <form id="v2BuyForm" class="workspace-fields">
+        <label>Descrição<input name="desc" maxlength="120" required></label><label>Categoria<select name="category" data-v2-categories></select></label>
+        <label>Valor sem juros (R$)<input name="amount" type="number" min=".01" step=".01" required></label>
+        <label>Juros totais (%)<input name="interest" type="number" min="0" max="1000" step=".01" value="0" required></label>
+        <label>Pagamento<select name="card" id="v2BuyCard"></select></label><label>Parcelas<input name="count" type="number" min="1" max="120" value="1" required></label>
+        <label>Data da compra<input name="date" type="date" required></label>
+        <button type="submit">Simular compra</button>
+      </form>
+      <div id="v2BuyResult" aria-live="polite"></div>
+    </article>
+    <article class="workspace-card"><h2>Lista de desejos</h2><p>Compras não essenciais podem ficar em reflexão por 72 horas.</p><div id="v2Wishes"></div></article>
+  </div>
+  <div id="v2Protect" hidden>
+    <article class="workspace-card"><h2>Reserva e recuperação</h2><div id="v2Recovery"></div><button type="button" id="v2RecoveryToggle" onclick="toggleModoAperto()"></button><button type="button" onclick="goPage('Invest')">Ver investimentos</button></article>
+    <article class="workspace-card"><h2>Viagens</h2><div id="v2Trips"></div>
+      <form id="v2TripForm" class="workspace-fields"><label>Destino<input name="name" maxlength="120" required></label>
+        <label>Início da viagem<input name="date" type="date" required></label>
+        <label>Orçamento total (R$)<input name="amount" type="number" min=".01" step=".01" required></label>
+        <label>Titular<select name="owner" data-v2-owners></select></label><button type="submit">Cadastrar viagem</button>
+      </form>
+      <form id="v2TripItemForm" class="workspace-fields"><label>Viagem<select name="trip" id="v2TripOptions" required></select></label>
+        <label>Categoria<select name="category"><option>Hospedagem</option><option>Transporte</option><option>Alimentação</option><option>Passeios</option><option>Compras</option><option>Imprevistos</option></select></label>
+        <label>Valor (R$)<input name="amount" type="number" min=".01" step=".01" required></label><label>Vencimento<input name="date" type="date" required></label>
+        <label>Compra vinculada<select name="purchaseId" id="v2TripPurchase"></select></label>
+        <label class="workspace-check"><input name="paid" type="checkbox"> Já pago</label><button type="submit">Adicionar despesa à viagem</button>
+      </form>
+    </article>
+  </div>
+</section>
+<section class="page workspace-page" id="pageMore" aria-labelledby="moreTitle">
+  <header class="workspace-heading"><h1 id="moreTitle">Mais</h1></header>
+  <div class="workspace-menu">
+    <button onclick="goPage('Assistant')">ChatGPT — Meu assistente financeiro</button><button onclick="goPage('Reconcile')">Atualizar meu saldo</button>
+    <button onclick="goPage('Acordos')">Acordos</button><button onclick="goPage('Invest')">Investimentos</button>
+    <button onclick="goPage('Couple')">Casal</button><button onclick="goPage('Closing')">Fechamento mensal</button>
+    <button onclick="goPage('Analytics')">Relatórios</button><button onclick="goPage('Signals')">Alertas e assinaturas</button>
+    <button onclick="goPage('Settings')">Configurações e backup</button><button onclick="goPage('Statements')">Importar extrato CSV ou OFX</button>
+  </div>
+</section>
+<section class="page workspace-page" id="pageAssistant" aria-labelledby="assistantTitle">
+  <header class="workspace-heading"><h1 id="assistantTitle">ChatGPT — Meu assistente financeiro</h1><p>Escolha o contexto, baixe o arquivo e anexe-o a uma conversa no ChatGPT. Revise as operações sugeridas aqui antes de aplicá-las.</p></header>
+  <article class="workspace-card"><h2>Exportar contexto</h2>
+    <form id="v2ContextForm">
+      <div class="workspace-fields"><label>De<input type="date" name="from" required></label><label>Até<input type="date" name="until" required></label></div>
+      <div id="v2ContextOptions" class="workspace-fields"></div>
+      <button type="submit">Baixar contexto JSON</button>
+    </form>
+    <button onclick="V2.openChatGPT()">Copiar prompt e abrir ChatGPT</button>
+    <details><summary>Ver prompt</summary><label>Prompt<textarea id="v2Prompt" readonly rows="5"></textarea></label></details>
+  </article>
+  <article class="workspace-card"><h2>Importar operações</h2>
+    <label>Arquivo JSON<input id="v2Import" type="file" accept="application/json,.json"></label>
+    <p><a href="./docs/chatgpt.md" target="_blank" rel="noopener">Especificação para o ChatGPT</a></p>
+    <div id="v2AssistantMessage" role="status"></div>
+  </article>
+  <article class="workspace-card"><h2>Histórico de alterações</h2><div id="v2History"></div></article>
+</section>
+<section class="page workspace-page" id="pageReconcile" aria-labelledby="reconcileTitle">
+  <header class="workspace-heading"><h1 id="reconcileTitle">Atualizar meu saldo</h1><p>Informe o saldo do banco e explique a diferença com as movimentações que você identificou.</p></header>
+  <article class="workspace-card">
+    <form id="v2Reconcile" class="workspace-fields">
+      <label>Conta<select name="owner" data-v2-owners></select></label>
+      <label>Saldo no banco (R$)<input type="number" step=".01" name="target" required></label>
+      <button type="submit">Revisar conciliação</button>
+    </form>
+    <div id="v2ReconcileTotals" role="status"></div>
+    <details open><summary>Adicionar movimentação identificada</summary>
+      <form id="v2ReconcileItem" class="workspace-fields">
+        <label>Tipo<select name="kind">
+          <option value="expense">Compra ou pagamento</option><option value="income">Recebimento</option>
+          <option value="refund">Estorno</option><option value="transfer">Transferência enviada</option>
+          <option value="aport">Aporte</option><option value="withdraw">Resgate</option>
+        </select></label>
+        <label>Descrição ou motivo<input name="desc" maxlength="160" required></label>
+        <label>Valor (R$)<input name="amount" type="number" min=".01" step=".01" required></label>
+        <label>Categoria<select name="category" data-v2-categories></select></label>
+        <label>Investimento para aporte ou resgate<select name="invest" id="v2ReconcileInvest"></select></label>
+        <button type="submit">Incluir na prévia</button>
+      </form>
+    </details>
+    <div id="v2ReconcileItems"></div>
+  </article>
+  <article class="workspace-card"><h2>Histórico de conciliações</h2><div id="v2ReconcileHistory"></div></article>
+</section>
+<section class="page workspace-page" id="pageSignals" aria-labelledby="signalsTitle">
+  <header class="workspace-heading"><h1 id="signalsTitle">Alertas e assinaturas</h1></header>
+  <article class="workspace-card"><h2>Indicadores e ações</h2><div id="v2Signals"></div></article>
+  <article class="workspace-card"><h2>Assinaturas e gastos recorrentes</h2><div id="v2Subscriptions"></div></article>
+</section>
+<section class="page workspace-page" id="pageStatements" aria-labelledby="statementsTitle">
+  <header class="workspace-heading"><h1 id="statementsTitle">Importar extrato</h1><p>Classifique cada movimentação antes de criar os lançamentos.</p></header>
+  <article class="workspace-card">
+    <div class="workspace-fields"><label>Arquivo CSV ou OFX<input id="v2StatementFile" type="file" accept=".csv,.ofx"></label><label>Titular<select id="v2StatementOwner" data-v2-owners></select></label></div>
+    <p>CSV com cabeçalhos data, descrição e valor. Para transferências, aportes e resgates, use Atualizar meu saldo.</p>
+    <div id="v2StatementRows"></div><button type="button" id="v2ReviewStatement" onclick="V2.reviewStatement()" hidden>Revisar selecionados</button>
+  </article>
+</section>
+<dialog id="v2ReviewDialog" class="workspace-dialog" aria-labelledby="v2ReviewTitle">
+  <h2 id="v2ReviewTitle">Revisar alterações</h2><p id="v2ReviewNote"></p><ol id="v2ReviewList"></ol>
+  <div class="workspace-actions"><button type="button" id="v2ConfirmReview">Confirmar</button><button type="button" onclick="document.getElementById('v2ReviewDialog').close()">Cancelar</button></div>
+</dialog>
 
 </div><!-- /app-container -->
 
 <!-- ════════════════════════════════════════
      BOTTOM NAV (9 itens) + FAB
 ════════════════════════════════════════ -->
-<div class="bottom-nav" id="bottomNav" style="display:none">
-  <div class="nav-item active"  onclick="goPage('Home',this)">   <div class="nav-icon">🏠</div>Início</div>
-  <div class="nav-item"         onclick="goPage('Tx',this)">      <div class="nav-icon">🧾</div>Trans</div>
-  <div class="nav-item"         onclick="goPage('Cards',this)">   <div class="nav-icon">💳</div>Cartões</div>
-  <div class="nav-item"         onclick="goPage('Acordos',this)"> <div class="nav-icon">🤝</div>Acordos</div>
-  <div class="nav-item"         onclick="goPage('Invest',this)">  <div class="nav-icon">📈</div>Invest</div>
-  <div class="nav-item"         onclick="goPage('Couple',this)">  <div class="nav-icon">💑</div>Casal</div>
-  <div class="nav-item"         onclick="goPage('Closing',this)"> <div class="nav-icon">🧮</div>Fechar</div>
-  <div class="nav-item"         onclick="goPage('Analytics',this)"><div class="nav-icon">📊</div>Stats</div>
-  <div class="nav-item" style="position:relative" onclick="goPage('Settings',this)">
-    <div class="nav-icon">⚙️</div>Config
-    <div class="trash-badge" id="trashBadge" style="display:none">0</div>
-  </div>
-</div>
+<nav class="bottom-nav" id="bottomNav" aria-label="Navegação principal" style="display:none">
+  <button type="button" class="nav-item active" data-page="Home" onclick="goPage('Home')" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v10h-6v-6H9v6H3z" /></svg><span>Início</span></button>
+  <button type="button" class="nav-item" data-page="Tx" onclick="goPage('Tx')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6m-6 4h6" /></svg><span>Extrato</span></button>
+  <button type="button" class="nav-item" data-page="Plan" onclick="goPage('Plan')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v15H4z M4 9h16M8 3v4m8-4v4M8 14h3m2 0h3" /></svg><span>Planejar</span></button>
+  <button type="button" class="nav-item" data-page="Cards" onclick="goPage('Cards')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M3 10h18M6 15h5" /></svg><span>Cartões</span></button>
+  <button type="button" class="nav-item" data-page="More" onclick="goPage('More')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h1m5 0h2m5 0h1" /></svg><span>Mais</span></button>
+  <span class="trash-badge" id="trashBadge" hidden>0</span>
+</nav>
 <button class="fab" id="fabBtn" style="display:none" onclick="smartFab()">+</button>
-<div class="toast" id="toast">
+<div class="toast" id="toast" role="status">
   <span id="toastMsg"></span>
   <span class="toast-undo" onclick="undoDelete()">DESFAZER</span>
 </div>
@@ -1350,6 +1516,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     <div class="form-group"><label class="form-label">Taxa anual (%)</label><input class="form-input" id="invRate" type="number" step="0.01" placeholder="Ex: 12.5"></div>
   </div>
   <div class="form-group"><label class="form-label">Data de início</label><input class="form-input" id="invStartDate" type="date"></div>
+  <label><input id="invReserve" type="checkbox"> Faz parte da reserva de emergência</label>
   <div class="form-group"><label class="form-label">Cor</label><div class="color-picker" id="investColorPicker"></div></div>
   <input type="hidden" id="invEditId" value="">
   <button class="btn-primary" onclick="saveInvestment()">💾 Salvar investimento</button>
@@ -1406,9 +1573,22 @@ const firebaseConfig = {
   messagingSenderId: "52132503494",
   appId: "1:52132503494:web:44a79cdf8ad7bfaaef1cc7"
 };
-firebase.initializeApp(firebaseConfig);
+const useEmulator = new URLSearchParams(location.search).has('emulator');
+if (useEmulator && !['localhost','127.0.0.1'].includes(location.hostname)) {
+  throw new Error('O emulador requer uma origem local.');
+}
+const demoProject = 'demo-novais';
+firebase.initializeApp(useEmulator ? {
+  projectId: demoProject, apiKey: 'demo-key',
+  authDomain: demoProject + '.firebaseapp.com',
+  databaseURL: 'https://' + demoProject + '-default-rtdb.firebaseio.com'
+} : firebaseConfig);
 const db   = firebase.database();
 const auth = firebase.auth();
+if (useEmulator) {
+  auth.useEmulator('http://127.0.0.1:9099', { disableWarnings: true });
+  db.useEmulator('127.0.0.1', 9000);
+}
 const provider = new firebase.auth.GoogleAuthProvider();
 
 // ═══════════════════════════════════════════════════════════════
@@ -1426,11 +1606,19 @@ const DEFAULT_CATS = [
   {id:'compras',    name:'Compras',       emoji:'🛍️', color:'#FF4081', bg:'rgba(255,64,129,.12)',  protected:true},
   {id:'fatura',     name:'Fatura cartão', emoji:'💳', color:'#7C4DFF', bg:'rgba(124,77,255,.12)',  protected:true},
   {id:'investimento',name:'Investimento', emoji:'📈', color:'#1DE9B6', bg:'rgba(29,233,182,.12)',  protected:true},
+
+  {id:'salario',     name:'Salário',       emoji:'◈', color:'#00A963', protected:true},
+  {id:'pets',        name:'Pets',          emoji:'◈', color:'#8E75EC', protected:true},
+  {id:'restaurantes',name:'Restaurantes',  emoji:'◈', color:'#F59E0B', protected:true},
+  {id:'delivery',    name:'Delivery',      emoji:'◈', color:'#DB6D32', protected:true},
+  {id:'jogos',       name:'Jogos',         emoji:'◈', color:'#8B5CF6', protected:true},
+  {id:'viagens',     name:'Viagens',       emoji:'◈', color:'#38BDF8', protected:true},
+  {id:'imprevistos', name:'Imprevistos',   emoji:'◈', color:'#F87171', protected:true},
   {id:'outros',     name:'Outros',        emoji:'📌', color:'#606078', bg:'rgba(96,96,120,.12)',   protected:true},
 ];
 
 let customCats = [];
-function getAllCats()  { return [...DEFAULT_CATS, ...customCats]; }
+function getAllCats()  { return [...DEFAULT_CATS.filter(base=>!customCats.some(cat=>cat.id===base.id)), ...customCats]; }
 function getCat(id)   { return getAllCats().find(c => c.id === id) || DEFAULT_CATS[DEFAULT_CATS.length - 1]; }
 
 function hexToBg(hex) {
@@ -1583,16 +1771,21 @@ function doLogout() {
 }
 
 auth.onAuthStateChanged(user => {
+  detachData();
+  window.V2?.clearSession();
+  installState(NovaisStorage.decode());
   if (user) {
     dbPath = 'users/' + user.uid;
     document.getElementById('loginScreen').classList.add('hide');
     document.getElementById('appContainer').classList.add('show');
+    goPage('Home');
     document.getElementById('bottomNav').style.display = 'flex';
     document.getElementById('fabBtn').style.display = 'flex';
     document.getElementById('userAvatar').src   = user.photoURL || '';
     document.getElementById('userAvatar').title = 'Sair';
     listenData();
   } else {
+    dbPath = '';
     document.getElementById('loginScreen').classList.remove('hide');
     document.getElementById('appContainer').classList.remove('show');
     document.getElementById('bottomNav').style.display = 'none';
@@ -1604,125 +1797,86 @@ auth.onAuthStateChanged(user => {
 // ═══════════════════════════════════════════════════════════════
 // FIREBASE SYNC — escuta + salva
 // ═══════════════════════════════════════════════════════════════
-let dbListener = null;
+const Store = NovaisStorage;
+let dataSession;
 
-function listenData() {
-  if (dbListener) db.ref(dbPath).off('value', dbListener);
-
-  db.ref('.info/connected').on('value', s => {
-    document.getElementById('syncDot').className = s.val() ? 'sync-dot' : 'sync-dot off';
-  });
-
-  dbListener = db.ref(dbPath).on('value', snap => {
-    const d = snap.val();
-    if (d) {
-      S.initialBalance   = d.initialBalance   || 0;
-      S.transactions     = d.transactions     ? Object.values(d.transactions)    : [];
-      S.trash            = d.trash            ? Object.values(d.trash)           : [];
-      S.quickTx          = d.quickTx          ? Object.values(d.quickTx)         : [];
-      S.monthlyGoal      = d.monthlyGoal      || 0;
-      S.savingsGoal      = d.savingsGoal      || 0;
-      S.savingsDate      = d.savingsDate      || '';
-      S.streakRecord     = d.streakRecord     || 0;
-      S.streakRecordDate = d.streakRecordDate || '';
-      S.migrated         = d.migrated         || false;
-      S.objectives = d.objectives ? Object.values(d.objectives) : [];
-      // Categorias custom
-      S.customCats = d.customCats ? Object.values(d.customCats) : [];
-      customCats   = S.customCats;
-
-      // Cartões
-      S.cards            = d.cards            ? Object.values(d.cards)           : [];
-      S.cardPurchases    = d.cardPurchases    ? Object.values(d.cardPurchases)   : [];
-      S.cardInvoicesPaid = d.cardInvoicesPaid ? Object.values(d.cardInvoicesPaid): [];
-
-      // Acordos
-      S.acordos = d.acordos ? Object.values(d.acordos) : [];
-
-      // Investimentos
-      S.investments    = d.investments    ? Object.values(d.investments)    : [];
-      S.investMovements= d.investMovements? Object.values(d.investMovements): [];
-
-      // Orçamentos e salário
-      S.budgets = d.budgets || {};
-      S.salary  = d.salary  || { day:0, amount:0 };
-
-      // Casal
-      S.partner = d.partner || { enabled:false, name:'Parceira', emoji:'💜', initialBalance:0 };
-      S.monthlyClosings = d.monthlyClosings || {};
-
-      // ── Migração: owner em transações antigas ──
-      S.transactions.forEach(t => { if (!t.owner) t.owner = 'me'; });
-      // Modo aperto
-      S.modoAperto = d.modoAperto || false;
-      S.extrato    = d.extrato    || false;
-      // ── Migração confirmed ──
-      if (!S.migrated) {
-        let needs = false;
-        S.transactions.forEach(t => {
-          if (t.confirmed === undefined) {
-            t.confirmed = t.amount < 0;
-            needs = true;
-          }
-        });
-        if (needs) S.migrated = true;
-      }
-    }
-    renderAll();
-  });
+function installState(data) {
+  Object.assign(S, data);
+  customCats = S.customCats;
 }
 
-function sync() {
-  if (!dbPath) return;
-  const tx={}, tr={}, q={}, cc={}, cd={}, cp={}, ip={}, ac={}, inv={}, im={}, bud={};
+function detachData() {
+  if (!dataSession) return;
+  dataSession.ref.off('value', dataSession.listener);
+  db.ref('.info/connected').off('value', dataSession.connection);
+  dataSession = null;
+}
 
-  S.transactions.forEach(t  => { tx[String(t.id).replace(/\./g,'_')]   = t;  });
-  S.trash.forEach(t          => { tr[String(t.id).replace(/\./g,'_')]   = t;  });
-  S.quickTx.forEach((v,i)    => { q['q'+i]                              = v;  });
-  S.customCats.forEach((c,i) => { cc['c'+i]                             = c;  });
-  S.cards.forEach(c          => { cd[String(c.id).replace(/\./g,'_')]   = c;  });
-  S.cardPurchases.forEach(p  => { cp[String(p.id).replace(/\./g,'_')]   = p;  });
-  S.cardInvoicesPaid.forEach((v,i) => { ip['i'+i]                       = v;  });
-  S.acordos.forEach(a        => { ac[String(a.id).replace(/\./g,'_')]   = a;  });
-  S.investments.forEach(v    => { inv[String(v.id).replace(/\./g,'_')]  = v;  });
-  S.investMovements.forEach(v=> { im[String(v.id).replace(/\./g,'_')]   = v;  });
-  // budgets já é objeto {catId: valor}
-  Object.assign(bud, S.budgets);
-const obj={};
-S.objectives.forEach(o=>{obj[String(o.id).replace(/\./g,'_')]=o;});
-  db.ref(dbPath).set({
-    initialBalance:   S.initialBalance,
-    transactions:     tx,
-    trash:            tr,
-    quickTx:          q,
-    customCats:       cc,
-    cards:            cd,
-    cardPurchases:    cp,
-    cardInvoicesPaid: ip,
-    acordos:          ac,
-    investments:      inv,
-    investMovements:  im,
-    budgets:          bud,
-    salary:           S.salary,
-    partner:          S.partner,
-    monthlyClosings:  S.monthlyClosings,
-    monthlyGoal:      S.monthlyGoal,
-    savingsGoal:      S.savingsGoal,
-    savingsDate:      S.savingsDate,
-    streakRecord:     S.streakRecord,
-    streakRecordDate: S.streakRecordDate,
-    migrated:         S.migrated,
-    updatedAt:        Date.now(),
-    modoAperto: S.modoAperto,
-    extrato:    S.extrato,
-    objectives: obj,
-  });
+function listenData() {
+  const session = { ref: db.ref(dbPath), raw: null, ready: false, writing: false, queue: null };
+  dataSession = session;
+  session.connection = snapshot => {
+    document.getElementById('syncDot').className = snapshot.val() ? 'sync-dot' : 'sync-dot off';
+  };
+  db.ref('.info/connected').on('value', session.connection);
+  session.listener = session.ref.on('value', snapshot => {
+    if (session !== dataSession || session.writing) return;
+    session.raw = snapshot.val();
+    session.before = Store.decode(session.raw);
+    session.ready = true;
+    installState(Store.clone(session.before));
+    renderAll();
+  }, () => showToast('Não foi possível ler os dados do Firebase.'));
+}
+
+async function sync({ reviewed = false, expected } = {}) {
+  const session = dataSession;
+  if (!session?.ready || (reviewed && session.writing)) {
+    showToast('Aguarde a sincronização antes de salvar.');
+    return false;
+  }
+  if (reviewed && !Store.same(expected, session.raw)) {
+    installState(Store.decode(session.raw));
+    renderAll();
+    showToast('Os dados mudaram. Revise a operação novamente.');
+    return false;
+  }
+  const desired = Store.decode(S);
+  if (session.writing) { session.queue = desired; return false; }
+  if (Store.same(session.before, desired)) return true;
+  session.writing = true;
+  let committed = false;
+  try {
+    const expectedRaw = session.raw;
+    const next = Store.encodeChanges(expectedRaw, session.before, desired);
+    next.updatedAt = Date.now();
+    const result = await session.ref.transaction(current => {
+      if (!Store.same(expectedRaw, current)) return;
+      return next;
+    }, undefined, false);
+    session.raw = result.snapshot.val();
+    committed = result.committed && Store.same(session.raw, Store.clean(next));
+    if (!committed && session === dataSession) showToast('Os dados mudaram em outro dispositivo. Revise e tente novamente.');
+  } catch {
+    if (session === dataSession) showToast('Firebase recusou a gravação. As alterações não foram aplicadas.');
+  } finally {
+    session.writing = false;
+    session.before = Store.decode(session.raw);
+    if (session === dataSession) {
+      const queued = session.queue;
+      session.queue = null;
+      installState(committed && queued ? queued : Store.clone(session.before));
+      renderAll();
+      if (committed && queued) void sync();
+    }
+  }
+  return committed && session === dataSession;
 }
 // ═══════════════════════════════════════════════════════════════
 // UTILS
 // ═══════════════════════════════════════════════════════════════
 const F = NovaisFinance;
-const fmt = n => F.brl(F.cents(n));
+const fmt = n => document.body.classList.contains('private-values') ? '••••' : F.brl(F.cents(n));
 const fmtShort = fmt;
 
 // Data de HOJE no fuso local
@@ -1848,10 +2002,10 @@ function getInvoiceSplit(cardId, invoiceKey) {
   const installments = getCardOpenInstallments(cardId).filter(i=>i.invoiceKey===invoiceKey);
   let me=0, partner=0;
   installments.forEach(i => {
-    const s = getSplitFromOwner(i.amount,i.owner,i.splitMe,i.splitPartner);
-    me+=s.me; partner+=s.partner;
+    const parts = F.split(i.amountCents,i.owner,i.splitMe);
+    me+=parts.me; partner+=parts.partner;
   });
-  return {me,partner,total:me+partner};
+  return {me:me/100,partner:partner/100,total:(me+partner)/100};
 }
 
 // Faturas virtuais (ainda não pagas, aparecem na lista de transações)
@@ -1966,16 +2120,11 @@ function getAcordoRanking() {
 // INVESTIMENTOS — cálculos
 // ═══════════════════════════════════════════════════════════════
 function getInvestmentCurrentAmount(inv) {
-  // Soma todos os movimentos ao valor atual salvo
-  let total = inv.amount || 0;
-  S.investMovements.filter(m=>m.investmentId===inv.id).forEach(m => {
-    total += m.type==='aport' ? m.amount : -m.amount;
-  });
-  return Math.max(0, total);
+  return F.investmentAmount(S, inv, td()) / 100;
 }
 
 function getTotalInvested() {
-  return S.investments.reduce((s,inv)=>s+getInvestmentCurrentAmount(inv),0);
+  return S.investments.reduce((sum,inv)=>sum+F.investmentAmount(S,inv,td()),0) / 100;
 }
 
 // Rendimento estimado do mês (taxa anual → mensal)
@@ -2063,15 +2212,21 @@ function toggleTheme() {
 // ═══════════════════════════════════════════════════════════════
 // NAVEGAÇÃO
 // ═══════════════════════════════════════════════════════════════
-function goPage(n, el) {
+function goPage(n) {
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.getElementById('page'+n).classList.add('active');
-  document.querySelectorAll('.nav-item').forEach(i=>i.classList.remove('active'));
-  if (el) el.classList.add('active');
+  const primary = ['Home', 'Tx', 'Plan', 'Cards'].includes(n) ? n : 'More';
+  document.querySelectorAll('.nav-item').forEach(item => {
+    const active = item.dataset.page === primary;
+    item.classList.toggle('active', active);
+    if (active) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
+  });
+  window.scrollTo(0, 0);
+  window.V2?.render();
 
   if (n==='Analytics') renderAnalytics();
   if (n==='Tx')        renderTxPage();
-  if (n==='Cards')     { S.selectedCardId=null; renderCardsPage(); }
+  if (n==='Cards')     renderCardsPage();
   if (n==='Acordos')   renderAcordosPage();
   if (n==='Invest')    renderInvestPage();
   if (n==='Couple')    renderCouplePage();
@@ -2103,7 +2258,7 @@ function smartFab() {
   if (id==='pageInvest')  { openInvestModal(); return; }
   if (id==='pageClosing') { addClosingRow(); return; }
   if (id==='pageCouple')  {
-    if (!S.partner.enabled){showToast('Ative o modo casal nas configurações');goPage('Settings',document.querySelectorAll('.nav-item')[7]);return;}
+    if (!S.partner.enabled){showToast('Ative o modo casal nas configurações');goPage('Settings');return;}
     openAddM('shared'); return;
   }
   openAddM();
@@ -2127,7 +2282,7 @@ function getClosing(){
   return c;
 }
 function closingNum(v){ const n=parseFloat(v); return Number.isFinite(n)?n:0; }
-function closingEsc(v){ return String(v??'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function closingEsc(v){ return String(v??'').replace(/&/g,'&amp;').replace(/'/g,'&#39;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 function scheduleClosingSync(){ clearTimeout(closingSyncTimer); closingSyncTimer=setTimeout(()=>sync(),450); }
 function updateClosingField(field,value){ const c=getClosing(); c[field]=closingNum(value); renderClosingTotals(); scheduleClosingSync(); }
 function addClosingRow(){
@@ -2244,6 +2399,7 @@ function renderClosingPage(){
 // RENDER ALL
 // ═══════════════════════════════════════════════════════════════
 function renderAll() {
+  window.V2?.render();
   renderHome();
   renderTxPage();
   renderTrashBadge();
@@ -2410,8 +2566,8 @@ function renderCatPick() {
   document.getElementById('catPicker').innerHTML = getAllCats().map(c=>{
     const bg=c.bg||hexToBg(c.color);
     return `<div class="cat-chip ${c.id===editCat?'selected':''}"
-      style="background:${bg};color:${c.color};${c.id===editCat?'border-color:'+c.color:''}"
-      onclick="editCat='${c.id}';renderCatPick()">${c.emoji} ${c.name}</div>`;
+      style="background:${htmlText(bg)};color:${htmlText(c.color)};${c.id===editCat?'border-color:'+htmlText(c.color):''}"
+      onclick="editCat='${c.id}';renderCatPick()">${htmlText(c.emoji)} ${htmlText(c.name)}</div>`;
   }).join('');
 }
 
@@ -2521,13 +2677,14 @@ function renderEditCatPick() {
   document.getElementById('editCatPicker').innerHTML = getAllCats().map(c=>{
     const bg=c.bg||hexToBg(c.color);
     return `<div class="cat-chip ${c.id===editModalCat?'selected':''}"
-      style="background:${bg};color:${c.color};${c.id===editModalCat?'border-color:'+c.color:''}"
-      onclick="editModalCat='${c.id}';renderEditCatPick()">${c.emoji} ${c.name}</div>`;
+      style="background:${htmlText(bg)};color:${htmlText(c.color)};${c.id===editModalCat?'border-color:'+htmlText(c.color):''}"
+      onclick="editModalCat='${c.id}';renderEditCatPick()">${htmlText(c.emoji)} ${htmlText(c.name)}</div>`;
   }).join('');
 }
 
 function openEditModal(id) {
   const tx=S.transactions.find(t=>t.id===id);
+  if (tx?.invoiceRef || tx?.transferId || tx?.investmentMoveId) return showToast('Abra o registro vinculado para ajustar esta movimentação.');
   if (!tx) return;
   editModalId   = id;
   editModalType = tx.type||(tx.amount>0?'income':'expense');
@@ -2631,6 +2788,7 @@ function confirmReceipt(id) {
 function deleteTx(id){
   const tx=S.transactions.find(t=>t.id===id);
   if(!tx)return;
+  if (tx.invoiceRef || tx.transferId || tx.investmentMoveId) return showToast('Use a fatura, o investimento ou o histórico vinculado para desfazer.');
 
   // Se tem groupId (parcelado ou mensal), pergunta o que apagar
   if(tx.groupId){
@@ -2709,9 +2867,9 @@ function openDetail(id) {
   const bg=cat.bg||hexToBg(cat.color);
   const owner=tx.owner||'me';
 
-  let h=`<div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;padding:16px;background:${bg};border-radius:14px">
-    <div style="font-size:32px">${cat.emoji}</div>
-    <div style="flex:1"><div style="font-size:18px;font-weight:700">${tx.desc}</div><div style="font-size:12px;color:var(--text3);margin-top:2px">${cat.name}</div></div>
+  let h=`<div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;padding:16px;background:${htmlText(bg)};border-radius:14px">
+    <div style="font-size:32px">${htmlText(cat.emoji)}</div>
+    <div style="flex:1"><div style="font-size:18px;font-weight:700">${htmlText(tx.desc)}</div><div style="font-size:12px;color:var(--text3);margin-top:2px">${htmlText(cat.name)}</div></div>
     <div style="font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-size:20px;font-weight:700;color:${isIn?'var(--green)':'var(--red)'}">${isIn?'+':''}${fmt(tx.amount)}
    ${tx.amount<0&&S.salary.amount>0?`
   <div style="font-size:11px;color:var(--text3);margin-top:4px;font-style:italic">
@@ -2731,10 +2889,10 @@ function openDetail(id) {
         <div style="font-size:11px;font-weight:700;color:var(--purple2);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px">💑 Compartilhado (${tx.splitMe}/${tx.splitPartner})</div>
         <div style="display:flex;gap:8px;font-size:12px">
           <div style="flex:1"><div style="color:var(--text3)">Você</div><div style="font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-weight:700">${fmt(me)}</div></div>
-          <div style="flex:1"><div style="color:var(--text3)">${getPartnerName()}</div><div style="font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-weight:700">${fmt(partner)}</div></div>
+          <div style="flex:1"><div style="color:var(--text3)">${htmlText(getPartnerName())}</div><div style="font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-weight:700">${fmt(partner)}</div></div>
         </div></div>`;
     } else if (owner==='partner') {
-      h+=`<div style="padding:12px;background:var(--pink-bg);border-radius:10px;margin-bottom:12px;font-size:13px;color:var(--pink)">${getPartnerEmoji()} Transação de <strong>${getPartnerName()}</strong></div>`;
+      h+=`<div style="padding:12px;background:var(--pink-bg);border-radius:10px;margin-bottom:12px;font-size:13px;color:var(--pink)">${htmlText(getPartnerEmoji())} Transação de <strong>${htmlText(getPartnerName())}</strong></div>`;
     }
   }
   if (isIn&&!tx.confirmed) {
@@ -2754,7 +2912,7 @@ function openDetail(id) {
   }
   if (tx.recurrence==='installment') h+=`<div style="padding:12px;background:var(--purple-bg);border-radius:10px;margin-bottom:12px;font-size:13px"><strong>🗓️ Parcela ${tx.instCurrent}/${tx.instTotal}</strong></div>`;
   if (tx.recurrence==='monthly')     h+=`<div style="padding:12px;background:var(--purple-bg);border-radius:10px;margin-bottom:12px;font-size:13px"><strong>🔄 Mensal</strong></div>`;
-  if (tx.notes) h+=`<div style="padding:12px;background:var(--surface2);border-radius:10px;margin-bottom:12px"><div style="font-size:10px;color:var(--text3);font-weight:700;letter-spacing:1px;text-transform:uppercase;margin-bottom:4px">Notas</div><div style="font-size:13px;line-height:1.5">${tx.notes}</div></div>`;
+  if (tx.notes) h+=`<div style="padding:12px;background:var(--surface2);border-radius:10px;margin-bottom:12px"><div style="font-size:10px;color:var(--text3);font-weight:700;letter-spacing:1px;text-transform:uppercase;margin-bottom:4px">Notas</div><div style="font-size:13px;line-height:1.5">${htmlText(tx.notes)}</div></div>`;
   if (tx.lastEdit) h+=`<div style="padding:12px;background:var(--surface2);border-radius:10px;margin-bottom:12px;font-size:11px;color:var(--text3)">📝 Editado em ${new Date(tx.lastEdit.editedAt).toLocaleString('pt-BR')}</div>`;
 
   document.getElementById('detailContent').innerHTML=h;
@@ -2827,6 +2985,7 @@ function updateSplitHint(prefix) {
 // ═══════════════════════════════════════════════════════════════
 // TOAST
 // ═══════════════════════════════════════════════════════════════
+const htmlText = closingEsc;
 function showToast(msg) {
   clearTimeout(toastTmr);
   document.getElementById('toastMsg').textContent=msg;
@@ -2906,12 +3065,12 @@ function calcDuplicateAlert(){
   const weekAgo=new Date(y,m-1,d-7);
   const recent=S.transactions.filter(t=>{
     const [ty,tm,td2]=t.date.split('-').map(Number);
-    return new Date(ty,tm-1,td2)>=weekAgo && t.amount<0;
+    return new Date(ty,tm-1,td2)>=weekAgo && t.amount<0 && F.realized(t,today) && !F.internal(t) && F.kind(t)!=='invoice';
   });
   const seen={};
   const dupes=[];
   recent.forEach(t=>{
-    const key=t.desc.trim().toLowerCase()+'_'+Math.round(Math.abs(t.amount));
+    const key=t.desc.trim().toLowerCase()+'_'+Math.abs(F.cents(t.amount));
     if(seen[key]&&seen[key]!==t.id) dupes.push({desc:t.desc,amount:Math.abs(t.amount)});
     else seen[key]=t.id;
   });
@@ -3065,9 +3224,9 @@ function renderObjectives(){
 
     return `<div class="obj-card" onclick="openObjectiveModal('${o.id}')">
       <div class="obj-header">
-        <div class="obj-icon" style="background:${bg}">${o.emoji||'🎯'}</div>
+        <div class="obj-icon" style="background:${htmlText(bg)}">${htmlText(o.emoji||'🎯')}</div>
         <div style="flex:1">
-          <div class="obj-name">${o.name}</div>
+          <div class="obj-name">${htmlText(o.name)}</div>
           <div class="obj-deadline">${arriveStr?`Chega em ${arriveStr}`:''} ${o.deadline?'· Prazo: '+dateLabel(o.deadline):''}</div>
         </div>
         ${pct>=100?'<div style="font-size:20px">🏆</div>':''}
@@ -3150,8 +3309,8 @@ function renderHome() {
     upcoming.sort((a,b)=>a.inv.dueDate.localeCompare(b.inv.dueDate));
     upcoming.forEach(({card,inv}) => {
       caBox.innerHTML += `<div class="alert-card warning" style="cursor:pointer"
-        onclick="selectCard('${card.id}');goPage('Cards',document.querySelectorAll('.nav-item')[2])">
-        💳 <div style="flex:1"><strong>Fatura ${card.name}: ${fmt(inv.total)}</strong><br>
+        onclick="selectCard('${card.id}');goPage('Cards')">
+        💳 <div style="flex:1"><strong>Fatura ${htmlText(card.name)}: ${fmt(inv.total)}</strong><br>
         <span style="font-size:11px">Vence ${dateLabel(inv.dueDate)}</span></div>
         <div style="font-size:18px">›</div></div>`;
     });
@@ -3167,15 +3326,15 @@ if(dupes.length===1){
   const totalDup=dupes.reduce((s,x)=>s+x.amount,0);
   aBox.innerHTML+=`<div class="alert-card warning" style="cursor:pointer" onclick="const b=document.getElementById('dupeList');b.style.display=b.style.display==='none'?'block':'none'">🔁 <div style="flex:1">
     <strong>${dupes.length} possíveis cobranças duplicadas · ${fmt(totalDup)}</strong>
-    <div id="dupeList" style="display:none;margin-top:6px">${dupes.map(x=>`<div style="font-size:11px;padding:2px 0">"${x.desc}" — ${fmt(x.amount)}</div>`).join('')}</div>
+    <div id="dupeList" style="display:none;margin-top:6px">${dupes.map(x=>`<div style="font-size:11px;padding:2px 0">"${htmlText(x.desc)}" — ${fmt(x.amount)}</div>`).join('')}</div>
   </div><div style="font-size:18px">›</div></div>`;
 }
 
 // ── GASTO ACIMA DA MÉDIA ─────────────────────────────────────
 const aboveAvg=calcAboveAverageAlerts();
 aboveAvg.forEach(a=>{
-  aBox.innerHTML+=`<div class="alert-card warning">${a.cat.emoji} <div>
-    <strong>${a.cat.name} ${a.pct}% acima do normal</strong><br>
+  aBox.innerHTML+=`<div class="alert-card warning">${htmlText(a.cat.emoji)} <div>
+    <strong>${htmlText(a.cat.name)} ${a.pct}% acima do normal</strong><br>
     <span style="font-size:11px">Esse mês: ${fmt(a.curSpent)} · Mediana (6m): ${fmt(a.avg)}</span>
   </div></div>`;
 });
@@ -3201,7 +3360,7 @@ if(safeEl){
     const totalParcelas = -cashForecast(F.monthEnd(today3)).entries.filter(t=>t.kind==='agreement').reduce((sum,t)=>sum+t.amountCents,0)/100;
     if (totalParcelas>0) {
       acBox.innerHTML = `<div class="alert-card info" style="cursor:pointer"
-        onclick="goPage('Acordos',document.querySelectorAll('.nav-item')[3])">
+        onclick="goPage('Acordos')">
         🤝 <div style="flex:1">
           <strong>Acordos este mês: ${fmt(totalParcelas)}</strong><br>
           <span style="font-size:11px">${S.acordos.filter(a=>a.paidInstallments<a.totalInstallments).length} acordo(s) em andamento</span>
@@ -3222,7 +3381,7 @@ if(safeEl){
         const cat = getCat(catId);
         const cls = pct>=1 ? 'danger' : 'warning';
         budBox.innerHTML += `<div class="alert-card ${cls}">
-          ${cat.emoji} <div><strong>${cat.name}: ${pct>=1?'ESTOURADO':'quase no limite'}</strong><br>
+          ${htmlText(cat.emoji)} <div><strong>${htmlText(cat.name)}: ${pct>=1?'ESTOURADO':'quase no limite'}</strong><br>
           <span style="font-size:11px">${fmt(spent)} de ${fmt(limit)} (${(pct*100).toFixed(0)}%)</span></div>
         </div>`;
       }
@@ -3236,10 +3395,10 @@ if(safeEl){
     const items = recs.map(r=>`
       <div class="rec-detect-item">
         <div>
-          <div class="rec-detect-info">${r.desc}</div>
+          <div class="rec-detect-info">${htmlText(r.desc)}</div>
           <div class="rec-detect-sub">${fmt(r.amount)}/mês · aparece em ${r.months.size} meses</div>
         </div>
-        <button class="rec-detect-btn" onclick="markAsRecurring('${encodeURIComponent(r.desc)}')">Marcar fixo</button>
+        <button class="rec-detect-btn" onclick="markAsRecurring('${encodeURIComponent(r.desc).replace(/'/g, '%27')}')">Marcar fixo</button>
       </div>`).join('');
     recBox.innerHTML = `<div class="rec-detect-card">
       <div class="rec-detect-title">🔁 RECORRÊNCIAS DETECTADAS</div>${items}</div>`;
@@ -3258,7 +3417,7 @@ if(safeEl){
   if (cuts.length>0) {
     cutBox.innerHTML = cuts.map(c=>`
       <div class="cut-suggestion">
-        <div class="cut-suggestion-title">✂️ Cortar: ${c.desc}</div>
+        <div class="cut-suggestion-title">✂️ Cortar: ${htmlText(c.desc)}</div>
         <div class="cut-suggestion-detail">
           Economizar <strong>${fmt(c.monthly)}/mês</strong> quita <strong>${c.monthsSaved} parcela(s)</strong> do acordo <em>${c.acordoName}</em>
         </div>
@@ -3273,7 +3432,7 @@ if(apetoBox){
   if(ap){
     const itens=ap.naoEssenciais.length>0
       ?ap.naoEssenciais.map(t=>`<div class="aperto-item">
-          <span class="aperto-item-desc">✂️ ${t.desc}</span>
+          <span class="aperto-item-desc">✂️ ${htmlText(t.desc)}</span>
           <span class="aperto-item-val">${fmt(Math.abs(t.amount))}</span>
         </div>`).join('')
       :'<div style="font-size:12px;color:var(--text3);padding:8px 0">Nenhum gasto não-essencial encontrado este mês</div>';
@@ -3308,9 +3467,9 @@ if(apetoBox){
     const pb = partnerBal();
     const cs = coupleStats(S.currentYear,S.currentMonth);
     csBox.innerHTML = `<div class="alert-card info" style="cursor:pointer"
-      onclick="goPage('Couple',document.querySelectorAll('.nav-item')[5])">
-      ${getPartnerEmoji()} <div style="flex:1">
-        <strong>${getPartnerName()}: ${fmt(pb)}</strong><br>
+      onclick="goPage('Couple')">
+      ${htmlText(getPartnerEmoji())} <div style="flex:1">
+        <strong>${htmlText(getPartnerName())}: ${fmt(pb)}</strong><br>
         <span style="font-size:11px">Gastos casal este mês: ${fmt(Math.abs(cs.exp))}</span>
       </div><div style="font-size:18px">›</div></div>`;
   } else { csBox.innerHTML=''; }
@@ -3385,8 +3544,8 @@ if(apetoBox){
       const clr=q.type==='income'?'var(--green)':'var(--red)';
       const bg =q.type==='income'?'var(--green-bg)':'var(--red-bg)';
       return `<div class="quick-btn" onclick="execQuick(${i})">
-        <div class="qicon" style="background:${bg};color:${clr}">${q.emoji}</div>
-        <div><div class="qlabel">${q.desc}</div><div class="qamount">${fmt(q.amount)}</div></div>
+        <div class="qicon" style="background:${htmlText(bg)};color:${clr}">${htmlText(q.emoji)}</div>
+        <div><div class="qlabel">${htmlText(q.desc)}</div><div class="qamount">${fmt(q.amount)}</div></div>
       </div>`;
     }).join('')+`<div class="quick-btn" style="border-style:dashed" onclick="openModal('quickModal')">
       <div class="qicon" style="background:var(--surface3);color:var(--text3)">+</div>
@@ -3448,7 +3607,7 @@ function renderMonthSummaryBar(){
     {label:'📋 '+txCount+' transações', color:'var(--text2)'},
   ];
   if(st.proj>0) chips.push({label:'⏳ '+fmt(st.proj)+' esperado',color:'var(--purple)'});
-  bar.innerHTML=chips.map(c=>`<div class="month-sum-chip" style="color:${c.color}">${c.label}</div>`).join('');
+  bar.innerHTML=chips.map(c=>`<div class="month-sum-chip" style="color:${htmlText(c.color)}">${c.label}</div>`).join('');
   // Mostra botão "ir para hoje" só se mês atual e hoje não estiver visível
   const btn=document.getElementById('todayJumpBtn');
     if(btn) btn.style.display=isCurrentMonth?'flex':'none';
@@ -3472,7 +3631,7 @@ function renderFilterChips() {
   const used=new Set(S.transactions.map(t=>t.category||'outros'));
   document.getElementById('filterChips').innerHTML=[...used].map(id=>{
     const c=getCat(id);
-    return `<div class="filter-chip ${S.catFilter===id?'active':''}" onclick="toggleCatF('${id}')">${c.emoji} ${c.name}</div>`;
+    return `<div class="filter-chip ${S.catFilter===id?'active':''}" onclick="toggleCatF('${id}')">${htmlText(c.emoji)} ${htmlText(c.name)}</div>`;
   }).join('');
 }
 function toggleCatF(id){S.catFilter=S.catFilter===id?null:id;renderTxList();renderFilterChips();}
@@ -3486,7 +3645,7 @@ function acordoVirtualAction(id){
   if(!a)return;
   const opt=confirm(`Acordo: ${a.name}\nRestante: ${fmt(getAcordoRemainingAmount(a))}\n\nOK = ir para Acordos\nCancelar = excluir este acordo`);
   if(opt){
-    goPage('Acordos',document.querySelectorAll('.nav-item')[3]);
+    goPage('Acordos');
   } else {
     if(confirm(`Excluir "${a.name}" e todas as parcelas futuras?`)){
       S.acordos=S.acordos.filter(x=>x.id!==id);
@@ -3507,7 +3666,7 @@ function renderTxList() {
   if (S.txView==='future')   txs=txs.filter(t=>!F.realized(t,today));
   if (S.txView==='shared')   txs=txs.filter(t=>t.owner==='shared'||t.owner==='partner');
   if (S.catFilter)           txs=txs.filter(t=>t.category===S.catFilter);
-  if (search)                txs=txs.filter(t=>t.desc.toLowerCase().includes(search)||(t.notes||'').toLowerCase().includes(search));
+  if (search)                txs=txs.filter(t=>String(t.desc||'').toLowerCase().includes(search)||(t.notes||'').toLowerCase().includes(search));
 
   // Injeta acordos virtuais
   const virtualAcordos=getVirtualAcordos().filter(v=>v.date.startsWith(p));
@@ -3589,7 +3748,7 @@ function renderTxList() {
         if (isVirtAcordo) {
           actionBtn=`<div class="tx-edit-btn" onclick="event.stopPropagation();acordoVirtualAction('${t.acordoId}')">🤝</div>`;
         } else if (isVirt) {
-          actionBtn=`<div class="tx-edit-btn" onclick="event.stopPropagation();selectCard('${t.cardId}');goPage('Cards',document.querySelectorAll('.nav-item')[2])">💳</div>`;
+          actionBtn=`<div class="tx-edit-btn" onclick="event.stopPropagation();selectCard('${t.cardId}');goPage('Cards')">💳</div>`;
         } else if (showAwt) {
           actionBtn=`<button class="tx-confirm-btn" onclick="event.stopPropagation();confirmReceipt('${t.id}')">✓</button>`;
         } else {
@@ -3597,11 +3756,11 @@ function renderTxList() {
         }
 
         return `<div class="${cls}" onclick="${isVirt||isVirtAcordo?'':`openDetail('${t.id}')`}" style="cursor:${isVirt||isVirtAcordo?'default':'pointer'}">
-          <div class="tx-cat-dot" style="background:${bg}">${c.emoji}</div>
+          <div class="tx-cat-dot" style="background:${htmlText(bg)}">${htmlText(c.emoji)}</div>
           <div class="tx-mid">
-            <div class="tx-desc">${t.desc}</div>
+            <div class="tx-desc">${htmlText(t.desc)}</div>
             <div class="tx-meta">
-              <span class="tx-cat-tag" style="color:${c.color};background:${bg}">${c.name}</span>
+              <span class="tx-cat-tag" style="color:${htmlText(c.color)};background:${htmlText(bg)}">${htmlText(c.name)}</span>
               ${extra}
             </div>
           </div>
@@ -3622,6 +3781,7 @@ function selCalDay(ds){ calSel=calSel===ds?null:ds; renderCal(); }
 // CARTÕES
 // ═══════════════════════════════════════════════════════════════
 function renderCardsPage() {
+  window.V2?.renderCards();
   if (S.selectedCardId) renderCardDetail();
   else renderCardList();
 }
@@ -3650,10 +3810,10 @@ function renderCardList() {
       }
       // Melhor dia para comprar
       const bestDay=getBestBuyDay(card);
-      return `<div class="card-visual" style="background:${grad}" onclick="selectCard('${card.id}')">
+      return `<div class="card-visual" style="background:${htmlText(grad)}" onclick="selectCard('${card.id}')">
         <div class="card-visual-head">
-          <div class="card-visual-name">${card.emoji||'💳'} ${card.name}</div>
-          ${S.partner.enabled?`<div class="card-visual-owner">${ownerL.emoji} ${ownerN}</div>`:''}
+          <div class="card-visual-name">${htmlText(card.emoji||'💳')} ${htmlText(card.name)}</div>
+          ${S.partner.enabled?`<div class="card-visual-owner">${htmlText(ownerL.emoji)} ${htmlText(ownerN)}</div>`:''}
         </div>
         <div class="card-visual-body">
           <div class="card-visual-limit">Disponível</div>
@@ -3710,7 +3870,7 @@ function renderCardDetail() {
             ${topCats.map(([catId,val])=>{
               const cat=getCat(catId);
               return `<div class="invoice-cat-row">
-                <span>${cat.emoji} ${cat.name}</span>
+                <span>${htmlText(cat.emoji)} ${htmlText(cat.name)}</span>
                 <span style="font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-size:11px;font-weight:700;color:var(--red)">${fmt(val)}</span>
               </div>`;
             }).join('')}
@@ -3720,8 +3880,8 @@ function renderCardDetail() {
 
       let splitRow='';
       if (S.partner.enabled) {
-        if (!paid){const s=getInvoiceSplit(card.id,k);if(s.partner>0) splitRow=`<div style="font-size:11px;color:var(--text3);margin-top:4px">Você: ${fmt(s.me)} · ${getPartnerName()}: ${fmt(s.partner)}</div>`;}
-        else if(paid.amountPartner>0) splitRow=`<div style="font-size:11px;color:var(--text3);margin-top:4px">Você: ${fmt(paid.amountMe)} · ${getPartnerName()}: ${fmt(paid.amountPartner)}</div>`;
+        if (!paid){const s=getInvoiceSplit(card.id,k);if(s.partner>0) splitRow=`<div style="font-size:11px;color:var(--text3);margin-top:4px">Você: ${fmt(s.me)} · ${htmlText(getPartnerName())}: ${fmt(s.partner)}</div>`;}
+        else if(paid.amountPartner>0) splitRow=`<div style="font-size:11px;color:var(--text3);margin-top:4px">Você: ${fmt(paid.amountMe)} · ${htmlText(getPartnerName())}: ${fmt(paid.amountPartner)}</div>`;
       }
       const badge=paid?'<div class="invoice-paid-badge">✓ PAGA</div>':isLate?'<div class="invoice-paid-badge" style="background:var(--red-bg);color:var(--red)">ATRASADA</div>':'';
       const actionBtn=paid
@@ -3751,10 +3911,10 @@ function renderCardDetail() {
       const bg=cat.bg||`rgba(128,128,128,.12)`;
       const badge=p.installments>1?`<span class="purchase-installment-badge">${p.installments}x</span>`:'';
       purchasesHtml+=`<div class="purchase-card" onclick="openPurchaseModal('${p.id}')">
-        <div class="tx-cat-dot" style="background:${bg};width:34px;height:34px;font-size:16px">${cat.emoji}</div>
+        <div class="tx-cat-dot" style="background:${htmlText(bg)};width:34px;height:34px;font-size:16px">${htmlText(cat.emoji)}</div>
         <div class="purchase-info">
-          <div class="purchase-desc">${p.desc} ${badge}</div>
-          <div class="purchase-meta">${dateLabel(p.date)} · ${cat.name}</div>
+          <div class="purchase-desc">${htmlText(p.desc)} ${badge}</div>
+          <div class="purchase-meta">${dateLabel(p.date)} · ${htmlText(cat.name)}</div>
         </div>
         <div class="purchase-amount">${fmt(p.amount)}</div>
       </div>`;
@@ -3763,11 +3923,11 @@ function renderCardDetail() {
 
   document.getElementById('cardsContent').innerHTML=`
     <div class="card-detail-back" onclick="selectCard(null)">‹ Voltar</div>
-    <div class="card-visual" style="background:${grad}">
+    <div class="card-visual" style="background:${htmlText(grad)}">
       <div class="card-visual-head">
-        <div class="card-visual-name">${card.emoji||'💳'} ${card.name}</div>
+        <div class="card-visual-name">${htmlText(card.emoji||'💳')} ${htmlText(card.name)}</div>
         <div style="display:flex;gap:6px">
-          ${S.partner.enabled?`<div class="card-visual-owner">${ownerL.emoji} ${ownerN}</div>`:''}
+          ${S.partner.enabled?`<div class="card-visual-owner">${htmlText(ownerL.emoji)} ${htmlText(ownerN)}</div>`:''}
           <div class="card-visual-owner" onclick="event.stopPropagation();openCardModal('${card.id}')" style="cursor:pointer">✏️</div>
         </div>
       </div>
@@ -3861,7 +4021,7 @@ function setPurchaseOwner(o){
 function renderPurchaseCardPicker(){
   document.getElementById('purchaseCardPicker').innerHTML=S.cards.filter(c=>!c.archived).map(c=>{
     const sel=c.id===purchaseSelectedCardId;
-    return `<div class="card-chip ${sel?'selected':''}" style="background:${sel?c.color:'var(--surface2)'};${sel?'':'color:'+c.color}" onclick="purchaseSelectedCardId='${c.id}';onPurchaseCardChange();renderPurchaseCardPicker()">${c.emoji||'💳'} ${c.name}</div>`;
+    return `<div class="card-chip ${sel?'selected':''}" style="background:${sel?htmlText(c.color):'var(--surface2)'};${sel?'':'color:'+htmlText(c.color)}" onclick="purchaseSelectedCardId='${c.id}';onPurchaseCardChange();renderPurchaseCardPicker()">${htmlText(c.emoji||'💳')} ${htmlText(c.name)}</div>`;
   }).join('');
 }
 function onPurchaseCardChange(){
@@ -3880,7 +4040,7 @@ function onPurchaseCardChange(){
 function renderPurchaseCatPick(){
   document.getElementById('purchaseCatPicker').innerHTML=getAllCats().map(c=>{
     const bg=c.bg||hexToBg(c.color);
-    return `<div class="cat-chip ${c.id===purchaseEditCat?'selected':''}" style="background:${bg};color:${c.color};${c.id===purchaseEditCat?'border-color:'+c.color:''}" onclick="purchaseEditCat='${c.id}';renderPurchaseCatPick()">${c.emoji} ${c.name}</div>`;
+    return `<div class="cat-chip ${c.id===purchaseEditCat?'selected':''}" style="background:${htmlText(bg)};color:${htmlText(c.color)};${c.id===purchaseEditCat?'border-color:'+htmlText(c.color):''}" onclick="purchaseEditCat='${c.id}';renderPurchaseCatPick()">${htmlText(c.emoji)} ${htmlText(c.name)}</div>`;
   }).join('');
 }
 function updateInstallSimulator(){
@@ -3943,8 +4103,17 @@ function savePurchase(){
   const notes=document.getElementById('pNotes').value.trim();
   const editId=document.getElementById('purchaseEditId').value;
   const cardId=purchaseSelectedCardId;
-  if(!desc||isNaN(amount)||!date||!cardId){alert('Preencha tudo!');return;}
-  const card=S.cards.find(c=>c.id===cardId);if(!card){alert('Cartão inválido!');return;}
+  if(!desc || !Number.isFinite(amount) || amount<=0 || !F.validDate(date) || !cardId || installments<1 || installments>120 || F.cents(amount)<installments){
+    alert('Informe um valor positivo, uma data e 1 a 120 parcelas.');return;
+  }
+  const card=S.cards.find(c=>c.id===cardId);if(!card || card.archived){alert('Cartão inválido!');return;}
+  const previous=S.cardPurchases.find(row=>row.id===editId);
+  if (previous && hasPaidPurchase(previous)) return showToast('Desfaça o pagamento da fatura antes de alterar esta compra.');
+  for (let i=1;i<=installments;i++) {
+    const cycle=F.invoiceCycle(date,i,card.closingDay,card.dueDay);
+    if (S.cardInvoicesPaid.some(row=>row.cardId===cardId && row.invoiceKey===cycle.invoiceKey))
+      return showToast('A compra cairia numa fatura já paga. Revise a data.');
+  }
   let owner='me';
   if(card.owner==='me')owner='me';else if(card.owner==='partner')owner='partner';else owner=purchaseEditOwner;
   let splitMe=null,splitPartner=null;
@@ -3962,9 +4131,14 @@ function savePurchase(){
   const saved=S.selectedCardId;closeModal('purchaseModal');sync();S.selectedCardId=saved;renderCardsPage();
   showToast(editId?'Compra atualizada!':'Compra adicionada!');
 }
+function hasPaidPurchase(purchase) {
+  const card=S.cards.find(row=>row.id===purchase.cardId);
+  return card && F.cardInstallments(S,card).some(row=>row.purchaseId===purchase.id && row.paid);
+}
 function deletePurchaseFromModal(){
   const editId=document.getElementById('purchaseEditId').value;if(!editId)return;
   const p=S.cardPurchases.find(x=>x.id===editId);if(!p)return;
+  if(hasPaidPurchase(p)) return showToast('Desfaça o pagamento da fatura antes de excluir esta compra.');
   if(!confirm(`Excluir compra "${p.desc}"?`))return;
   S.cardPurchases=S.cardPurchases.filter(x=>x.id!==editId);
   closeModal('purchaseModal');sync();renderCardsPage();showToast('Compra excluída');
@@ -3978,7 +4152,7 @@ function openPayInvoice(cardId,invoiceKey){
   const [y,m]=invoiceKey.split('-').map(Number);
   const lbl=`${MS[m-1]}/${y}`;
   let html=`<div style="padding:14px;background:var(--surface2);border-radius:12px;margin-bottom:14px">
-    <div style="font-size:11px;color:var(--text3);font-weight:700;letter-spacing:1px;text-transform:uppercase">Fatura ${lbl} — ${inv.card.name}</div>
+    <div style="font-size:11px;color:var(--text3);font-weight:700;letter-spacing:1px;text-transform:uppercase">Fatura ${lbl} — ${htmlText(inv.card.name)}</div>
     <div style="font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-size:24px;font-weight:700;margin-top:4px">${fmt(inv.total)}</div>
     <div style="font-size:11px;color:var(--text3);margin-top:4px">Vence ${dateLabel(inv.dueDate)}</div>`;
   if(S.partner.enabled&&split.partner>0){
@@ -3997,14 +4171,14 @@ function openPayInvoice(cardId,invoiceKey){
       <span>Sua parte:</span><strong>${fmt(split.me + (temSaldo?0:falta))}</strong>
     </div>
     <div style="display:flex;justify-content:space-between;margin-bottom:4px">
-      <span>${getPartnerName()} paga:</span>
+      <span>${htmlText(getPartnerName())} paga:</span>
       <strong>${fmt(payInvoiceData.partnerActual)}</strong>
     </div>
     ${S.partner.salaryAmount>0?`<div style="font-size:11px;color:var(--text3);margin-top:4px">
       💰 Salário dela cai em: ${fifthDay?dateLabel(fifthDay):'—'}
     </div>`:''}
     ${!temSaldo?`<div style="margin-top:8px;padding:8px 10px;background:var(--orange-bg);border-radius:8px;color:var(--orange);font-weight:600">
-      ⚠️ ${getPartnerName()} terá ${fmt(Math.max(0,pBalAtDue))} mas deve ${fmt(split.partner)}<br>
+      ⚠️ ${htmlText(getPartnerName())} terá ${fmt(Math.max(0,pBalAtDue))} mas deve ${fmt(split.partner)}<br>
       <span style="font-size:11px">Você cobre os <strong>${fmt(falta)}</strong> que faltam</span>
     </div>`:''}
   </div>`;
@@ -4076,7 +4250,7 @@ function renderAcordosPage() {
       const isWinner=i===0;
       html+=`<div class="acordo-comparison ${isWinner?'acordo-comp-winner':''}">
         ${isWinner?'<div class="acordo-comp-badge">⚡ QUITAR PRIMEIRO</div>':''}
-        <div style="font-size:14px;font-weight:700;margin-bottom:8px">${a.emoji||'🏦'} ${a.name}</div>
+        <div style="font-size:14px;font-weight:700;margin-bottom:8px">${htmlText(a.emoji||'🏦')} ${htmlText(a.name)}</div>
         <div class="acordo-comp-row"><span class="acordo-comp-label">Juros implícitos (mês)</span><span class="acordo-comp-val" style="color:${isWinner?'var(--red)':'var(--text)'}">${a.implicitRate.toFixed(2)}%</span></div>
         <div class="acordo-comp-row"><span class="acordo-comp-label">Restante</span><span class="acordo-comp-val">${fmt(a.remaining)}</span></div>
         <div class="acordo-comp-row"><span class="acordo-comp-label">Parcelas restantes</span><span class="acordo-comp-val">${a.totalInstallments-a.paidInstallments}×</span></div>
@@ -4097,8 +4271,8 @@ function renderAcordosPage() {
     html+=`<div class="acordo-card ${prCls}">
       <div class="acordo-header">
         <div class="acordo-info">
-          <div class="acordo-name">${a.emoji||'🏦'} ${a.name}</div>
-          <div class="acordo-bank">${a.bank||''} · ${a.paidInstallments}/${a.totalInstallments} parcelas</div>
+          <div class="acordo-name">${htmlText(a.emoji||'🏦')} ${htmlText(a.name)}</div>
+          <div class="acordo-bank">${htmlText(a.bank||'')} · ${a.paidInstallments}/${a.totalInstallments} parcelas</div>
         </div>
         <div class="acordo-values">
           <div class="acordo-remaining">${fmt(restAmt)}</div>
@@ -4207,7 +4381,7 @@ function openAcordoAnticipate(id){
   anticipateAcordoId=id;
   const a=S.acordos.find(x=>x.id===id);if(!a)return;
   const restante=getAcordoRemainingAmount(a);
-  document.getElementById('anticipateAcordoInfo').innerHTML=`<strong>${a.emoji||'🏦'} ${a.name}</strong><br>
+  document.getElementById('anticipateAcordoInfo').innerHTML=`<strong>${htmlText(a.emoji||'🏦')} ${htmlText(a.name)}</strong><br>
     Restante: <strong>${fmt(restante)}</strong> · ${a.totalInstallments-a.paidInstallments} parcelas de ${fmt(a.installmentAmount)}`;
   document.getElementById('anticipateExtra').value='';
   document.getElementById('anticipateResult').style.display='none';
@@ -4287,14 +4461,14 @@ function renderInvestPage(){
       const type   =INVEST_TYPES[inv.type]||INVEST_TYPES.outros;
       html+=`<div class="invest-card">
         <div class="invest-header">
-          <div class="invest-icon" style="background:${type.bg}">${inv.emoji||'📈'}</div>
+          <div class="invest-icon" style="background:${type.bg}">${htmlText(inv.emoji||'📈')}</div>
           <div>
-            <div class="invest-name">${inv.name}</div>
-            <div class="invest-type-badge" style="background:${type.bg};color:${type.color}">${type.label}</div>
+            <div class="invest-name">${htmlText(inv.name)}</div>
+            <div class="invest-type-badge" style="background:${type.bg};color:${htmlText(type.color)}">${type.label}</div>
           </div>
         </div>
         <div class="invest-body">
-          <div class="invest-amount" style="color:${type.color}">${fmt(cur)}</div>
+          <div class="invest-amount" style="color:${htmlText(type.color)}">${fmt(cur)}</div>
           <div class="invest-yield-block">
             <div class="invest-yield-val">+${fmt(yield_m)}/mês</div>
             <div class="invest-yield-label">${inv.rate||0}% a.a.</div>
@@ -4323,6 +4497,7 @@ function openInvestModal(editId){
     document.getElementById('invName').value=inv.name;document.getElementById('invEmoji').value=inv.emoji||'📈';
     document.getElementById('invType').value=inv.type||'cdb';document.getElementById('invAmount').value=inv.amount||0;
     document.getElementById('invRate').value=inv.rate||0;document.getElementById('invStartDate').value=inv.startDate||td();
+    document.getElementById('invReserve').checked=!!inv.isReserve;
     document.getElementById('invEditId').value=inv.id;document.getElementById('invDeleteBtn').style.display='block';
     investEditColor=inv.color||'#00C853';
   } else {
@@ -4330,6 +4505,7 @@ function openInvestModal(editId){
     document.getElementById('invName').value='';document.getElementById('invEmoji').value='📈';
     document.getElementById('invType').value='cdb';document.getElementById('invAmount').value='';
     document.getElementById('invRate').value='';document.getElementById('invStartDate').value=td();
+    document.getElementById('invReserve').checked=false;
     document.getElementById('invEditId').value='';document.getElementById('invDeleteBtn').style.display='none';
     investEditColor='#00C853';
   }
@@ -4342,13 +4518,14 @@ function saveInvestment(){
   const amount=parseFloat(document.getElementById('invAmount').value)||0;
   const rate =parseFloat(document.getElementById('invRate').value)||0;
   const startDate=document.getElementById('invStartDate').value||td();
+  const isReserve=document.getElementById('invReserve').checked;
   const editId=document.getElementById('invEditId').value;
   if(!name){alert('Digite o nome!');return;}
   if(editId){
     const inv=S.investments.find(x=>x.id===editId);if(!inv)return;
-    Object.assign(inv,{name,emoji,type,amount,rate,startDate,color:investEditColor});
+    Object.assign(inv,{name,emoji,type,amount,rate,startDate,isReserve,color:investEditColor});
   } else {
-    S.investments.push({id:genId(),name,emoji,type,amount,rate,startDate,color:investEditColor,createdAt:Date.now()});
+    S.investments.push({id:genId(),name,emoji,type,amount,rate,startDate,isReserve,color:investEditColor,createdAt:Date.now()});
   }
   closeModal('investModal');sync();renderInvestPage();showToast(editId?'Investimento atualizado!':'Investimento cadastrado!');
 }
@@ -4368,7 +4545,7 @@ function setMoveType(t){
 function openInvestMove(investId){
   const inv=S.investments.find(x=>x.id===investId);if(!inv)return;
   document.getElementById('investMoveTitle').textContent=`Movimentar: ${inv.name}`;
-  document.getElementById('investMoveInfo').innerHTML=`<strong>${inv.emoji||'📈'} ${inv.name}</strong><br>
+  document.getElementById('investMoveInfo').innerHTML=`<strong>${htmlText(inv.emoji||'📈')} ${htmlText(inv.name)}</strong><br>
     Valor atual: <strong>${fmt(getInvestmentCurrentAmount(inv))}</strong> · ${(INVEST_TYPES[inv.type]||INVEST_TYPES.outros).label}`;
   document.getElementById('moveAmount').value='';document.getElementById('moveDate').value=td();document.getElementById('moveNotes').value='';
   document.getElementById('moveInvestId').value=investId;
@@ -4379,6 +4556,7 @@ function saveInvestMove(){
   const amount=parseFloat(document.getElementById('moveAmount').value);
   const date  =document.getElementById('moveDate').value;
   const notes =document.getElementById('moveNotes').value.trim();
+  if (S.modoAperto && investMoveType === 'withdraw' && !notes) return showToast('Informe o motivo do resgate.');
   if(!investId||isNaN(amount)||amount<=0||!date){alert('Preencha valor e data!');return;}
   const investmentMoveId = genId();
   S.investMovements.push({id:investmentMoveId,investmentId:investId,type:investMoveType,amount,date,notes,createdAt:Date.now()});
@@ -4410,9 +4588,8 @@ function renderAnalytics() {
 
 function renderCatPie() {
   const p   = pfx(S.currentYear, S.currentMonth);
-  const exps= S.transactions.filter(t=>t.date.startsWith(p)&&t.amount<0);
-  const ct  = {};
-  exps.forEach(t=>{ const c=t.category||'outros'; ct[c]=(ct[c]||0)+Math.abs(getSplit(t).me); });
+  const first=p+'-01';
+  const ct=Object.fromEntries(getAllCats().map(cat=>[cat.id,F.categorySpend(S,cat.id,first,F.monthEnd(first),td())/100]).filter(([,v])=>v>0));
   const labels=[],data=[],colors=[];
   Object.entries(ct).sort((a,b)=>b[1]-a[1]).forEach(([id,v])=>{
     const c=getCat(id);
@@ -4437,9 +4614,9 @@ function renderEvo() {
     if(mm<0){mm+=12;yy--;} if(mm>11){mm-=12;yy++;}
     labels.push(MS[mm]+' '+yy);
     const b=projBal(yy,mm);
-    const isFut=(yy>ty)||(yy===ty&&mm+1>tm);
-    if(isFut){data.push(null);projData.push(b);}
-    else{data.push(b);projData.push(b);}
+    const yearMonth=pfx(yy,mm);
+    if(yearMonth>today.slice(0,7)){data.push(null);projData.push(b);}
+    else{data.push(yearMonth===today.slice(0,7)?curBal():b);projData.push(b);}
   }
   if(charts.ev) charts.ev.destroy();
   const ctx=document.getElementById('evoLineChart');
@@ -4459,7 +4636,7 @@ function renderEvo() {
       },
       scales:{
         x:{ticks:{color:gc('var(--text3)'),font:{size:10}},grid:{color:gc('var(--border)')}},
-        y:{ticks:{color:gc('var(--text3)'),font:{size:10},callback:v=>'R$'+(v/1000).toFixed(1)+'k'},grid:{color:gc('var(--border)')}}
+        y:{ticks:{color:gc('var(--text3)'),font:{size:10},callback:v=>fmt(v)},grid:{color:gc('var(--border)')}}
       }
     }
   });
@@ -4564,12 +4741,12 @@ function renderAnnualRetro() {
     {val:saved>=0?fmt(saved):'-'+fmt(saved), label:'Saldo do ano', color:saved>=0?'var(--green)':'var(--red)'},
     {val:String(totalTx),label:'Transações',        color:'var(--blue)'},
     {val:biggestExp?fmtShort(biggestExp.amount):'—', label:biggestExp?`Maior gasto
-${biggestExp.desc.slice(0,12)}`:'Maior gasto', color:'var(--orange)'},
+${htmlText(biggestExp.desc.slice(0,12))}`:'Maior gasto', color:'var(--orange)'},
     {val:biggestInc?fmtShort(biggestInc.amount):'—', label:biggestInc?`Maior entrada
-${biggestInc.desc.slice(0,12)}`:'Maior entrada', color:'var(--purple)'},
+${htmlText(biggestInc.desc.slice(0,12))}`:'Maior entrada', color:'var(--purple)'},
   ];
   el.innerHTML=stats.map(s=>`<div class="retro-stat">
-    <div class="retro-stat-val" style="color:${s.color}">${s.val}</div>
+    <div class="retro-stat-val" style="color:${htmlText(s.color)}">${s.val}</div>
     <div class="retro-stat-label">${s.label}</div>
   </div>`).join('');
 }
@@ -4613,7 +4790,7 @@ function renderCouplePage() {
       <div class="couple-onboard-emoji">💑</div>
       <div class="couple-onboard-title">Modo casal</div>
       <div class="couple-onboard-sub">Acompanhe o saldo da sua parceira, divida gastos compartilhados e saiba quem deve a quem.</div>
-      <button class="btn-primary" onclick="goPage('Settings',document.querySelectorAll('.nav-item')[7])">⚙️ Ativar nas configurações</button>
+      <button class="btn-primary" onclick="goPage('Settings')">⚙️ Ativar nas configurações</button>
     </div>`; return;
   }
   const myBal =curBal();
@@ -4626,8 +4803,8 @@ function renderCouplePage() {
   let diffHtml='';
   if(Math.abs(diff)>0.01){
     const msg=diff>0
-      ?`${getPartnerEmoji()} ${getPartnerName()} deve a você: <strong>${fmt(diff)}</strong>`
-      :`Você deve a ${getPartnerName()}: <strong>${fmt(Math.abs(diff))}</strong>`;
+      ?`${htmlText(getPartnerEmoji())} ${htmlText(getPartnerName())} deve a você: <strong>${fmt(diff)}</strong>`
+      :`Você deve a ${htmlText(getPartnerName())}: <strong>${fmt(Math.abs(diff))}</strong>`;
     diffHtml=`<div class="couple-balance-diff" style="background:${diff>0?'var(--green-bg)':'var(--orange-bg)'};color:${diff>0?'var(--green)':'var(--orange)'};border:1px solid ${diff>0?'rgba(0,200,83,.2)':'rgba(255,145,0,.2)'}">
       💰 ${msg}
     </div>`;
@@ -4642,7 +4819,7 @@ function renderCouplePage() {
           <div class="couple-bal-val" style="color:${myBal<0?'var(--red)':'var(--green)'}">${fmt(myBal)}</div>
         </div>
         <div class="couple-bal-box">
-          <div class="couple-bal-label">${getPartnerEmoji()} ${getPartnerName()}</div>
+          <div class="couple-bal-label">${htmlText(getPartnerEmoji())} ${htmlText(getPartnerName())}</div>
           <div class="couple-bal-val" style="color:${pBal<0?'var(--red)':'var(--pink)'}">${fmt(pBal)}</div>
         </div>
       </div>
@@ -4655,7 +4832,7 @@ function renderCouplePage() {
       <div class="couple-stat"><div class="couple-stat-label">📥 Entradas confirmadas</div><div class="couple-stat-val" style="color:var(--green)">${fmt(cs.inc)}</div>${cs.incProj>0?`<div style="font-size:10px;color:var(--orange);margin-top:3px">+ ${fmt(cs.incProj)} esperado</div>`:''}</div>
       <div class="couple-stat"><div class="couple-stat-label">📤 Gastos casal</div><div class="couple-stat-val" style="color:var(--red)">${fmt(Math.abs(cs.exp))}</div></div>
       <div class="couple-stat"><div class="couple-stat-label">👤 Você pagou</div><div class="couple-stat-val" style="color:var(--green)">${fmt(Math.abs(cs.paidMe))}</div></div>
-      <div class="couple-stat"><div class="couple-stat-label">${getPartnerEmoji()} ${getPartnerName()} pagou</div><div class="couple-stat-val" style="color:var(--pink)">${fmt(Math.abs(cs.paidPartner))}</div></div>
+      <div class="couple-stat"><div class="couple-stat-label">${htmlText(getPartnerEmoji())} ${htmlText(getPartnerName())} pagou</div><div class="couple-stat-val" style="color:var(--pink)">${fmt(Math.abs(cs.paidPartner))}</div></div>
     </div>
     <div class="section-title">🧾 Transações do mês (casal e dela)</div>
     <div id="coupleTxList" style="padding:0 20px 20px"></div>
@@ -4677,14 +4854,14 @@ function renderCouplePage() {
     const ownerL=getOwnerLabel(t.owner);
     const cls=`tx-card${t.owner==='shared'?' shared-tx':' partner-tx'}`;
     const{me,partner}=getSplit(t);
-    const sub=t.owner==='shared'?`Você: ${fmt(me)} · ${getPartnerName()}: ${fmt(partner)}`:`100% ${getPartnerName()}`;
+    const sub=t.owner==='shared'?`Você: ${fmt(me)} · ${htmlText(getPartnerName())}: ${fmt(partner)}`:`100% ${htmlText(getPartnerName())}`;
     return `<div class="${cls}" onclick="openDetail('${t.id}')">
-      <div class="tx-cat-dot" style="background:${bg}">${cat.emoji}</div>
+      <div class="tx-cat-dot" style="background:${htmlText(bg)}">${htmlText(cat.emoji)}</div>
       <div class="tx-mid">
-        <div class="tx-desc">${t.desc}</div>
+        <div class="tx-desc">${htmlText(t.desc)}</div>
         <div class="tx-meta">
-          <span class="tx-cat-tag" style="color:${cat.color};background:${bg}">${cat.name}</span>
-          <span class="owner-badge ${t.owner}">${ownerL.emoji} ${t.owner==='shared'?'Casal':getPartnerName()}</span>
+          <span class="tx-cat-tag" style="color:${htmlText(cat.color)};background:${htmlText(bg)}">${htmlText(cat.name)}</span>
+          <span class="owner-badge ${t.owner}">${htmlText(ownerL.emoji)} ${t.owner==='shared'?'Casal':getPartnerName()}</span>
         </div>
         <div class="tx-tooltip">${sub}</div>
       </div>
@@ -4765,9 +4942,9 @@ function renderBudgetList() {
     const clr=pct>=100?'var(--red)':pct>=75?'var(--orange)':'var(--green)';
     const bg=cat.bg||hexToBg(cat.color);
     return `<div class="budget-row">
-      <div class="budget-cat-icon" style="background:${bg}">${cat.emoji}</div>
+      <div class="budget-cat-icon" style="background:${htmlText(bg)}">${htmlText(cat.emoji)}</div>
       <div class="budget-info">
-        <div class="budget-name">${cat.name}</div>
+        <div class="budget-name">${htmlText(cat.name)}</div>
         <div class="budget-bar-bg"><div class="budget-bar-fill" style="width:${pct}%;background:${clr}"></div></div>
       </div>
       <div style="text-align:right">
@@ -4781,7 +4958,7 @@ function renderBudgetList() {
 
 function openBudgetModal() {
   const sel=document.getElementById('budgetCatSelect');
-  sel.innerHTML=getAllCats().map(c=>`<option value="${c.id}">${c.emoji} ${c.name}</option>`).join('');
+  sel.innerHTML=getAllCats().map(c=>`<option value="${c.id}">${htmlText(c.emoji)} ${htmlText(c.name)}</option>`).join('');
   document.getElementById('budgetLimitVal').value='';
   openModal('budgetModal');
 }
@@ -4799,8 +4976,8 @@ function renderQuickTxList() {
   const ql=document.getElementById('quickTxList');
   ql.innerHTML=S.quickTx.length
     ?S.quickTx.map((q,i)=>`<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">
-        <div style="font-size:20px">${q.emoji}</div>
-        <div style="flex:1"><div style="font-size:14px;font-weight:600">${q.desc}</div><div style="font-size:12px;color:var(--text3)">${q.type==='income'?'+':'−'} ${fmt(q.amount)}</div></div>
+        <div style="font-size:20px">${htmlText(q.emoji)}</div>
+        <div style="flex:1"><div style="font-size:14px;font-weight:600">${htmlText(q.desc)}</div><div style="font-size:12px;color:var(--text3)">${q.type==='income'?'+':'−'} ${fmt(q.amount)}</div></div>
         <div style="color:var(--red);cursor:pointer;padding:6px" onclick="removeQuick(${i})">✕</div>
       </div>`).join('')
     :`<div style="color:var(--text3);font-size:13px;padding:10px 0">Nenhum atalho</div>`;
@@ -4814,8 +4991,8 @@ function renderTrash() {
       const cat=getCat(t.category);
       const d=t.deletedAt?new Date(t.deletedAt).toLocaleDateString('pt-BR'):'';
       return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">
-        <div style="font-size:16px">${cat.emoji}</div>
-        <div style="flex:1"><div style="font-size:13px;font-weight:600">${t.desc}</div><div style="font-size:11px;color:var(--text3)">${fmt(t.amount)} · ${d}</div></div>
+        <div style="font-size:16px">${htmlText(cat.emoji)}</div>
+        <div style="flex:1"><div style="font-size:13px;font-weight:600">${htmlText(t.desc)}</div><div style="font-size:11px;color:var(--text3)">${fmt(t.amount)} · ${d}</div></div>
         <div style="color:var(--green);cursor:pointer;padding:6px;font-weight:700" onclick="restoreTrash('${t.id}')">↩️</div>
       </div>`;
     }).join('')
@@ -4862,8 +5039,8 @@ function renderCatManager(){
           <button onclick="deleteCat('${c.id}')" title="Excluir" style="color:var(--red)">✕</button>
         </div>`;
     return `<div class="cat-manager-item">
-      <div class="cat-preview" style="background:${bg}">${c.emoji}</div>
-      <div class="cat-info"><div class="cat-info-name">${c.name}</div><div class="cat-info-id">${c.id}</div></div>
+      <div class="cat-preview" style="background:${htmlText(bg)}">${htmlText(c.emoji)}</div>
+      <div class="cat-info"><div class="cat-info-name">${htmlText(c.name)}</div><div class="cat-info-id">${c.id}</div></div>
       ${actions}
     </div>`;
   }).join('');
@@ -4908,63 +5085,37 @@ function deleteCat(id){
 // ═══════════════════════════════════════════════════════════════
 // BACKUP
 // ═══════════════════════════════════════════════════════════════
-function exportBackup(){
-  const data={
-    version:'novais-v9',exportedAt:new Date().toISOString(),
-    initialBalance:S.initialBalance,transactions:S.transactions,trash:S.trash,quickTx:S.quickTx,
-    customCats:S.customCats,monthlyGoal:S.monthlyGoal,savingsGoal:S.savingsGoal,savingsDate:S.savingsDate,
-    streakRecord:S.streakRecord,streakRecordDate:S.streakRecordDate,
-    cards:S.cards,cardPurchases:S.cardPurchases,cardInvoicesPaid:S.cardInvoicesPaid,
-    acordos:S.acordos,investments:S.investments,investMovements:S.investMovements,
-    budgets:S.budgets,salary:S.salary,partner:S.partner,monthlyClosings:S.monthlyClosings,
-  };
-  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
-  const url=URL.createObjectURL(blob);
-  const a=document.createElement('a');a.href=url;a.download=`novais-backup-${td()}.json`;a.click();
-  URL.revokeObjectURL(url);showToast('Backup exportado!');
+function downloadJson(name, data) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url; link.download = name; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function importBackup(input){
-  const file=input.files[0];if(!file)return;
-  if(!confirm('Importar substituirá todos os dados. Continuar?')){input.value='';return;}
-  const reader=new FileReader();
-  reader.onload=e=>{
-    try{
-      const d=JSON.parse(e.target.result);
-      S.initialBalance=d.initialBalance||0;S.transactions=d.transactions||[];S.trash=d.trash||[];
-      S.quickTx=d.quickTx||[];S.customCats=d.customCats||[];S.monthlyGoal=d.monthlyGoal||0;
-      S.savingsGoal=d.savingsGoal||0;S.savingsDate=d.savingsDate||'';
-      S.streakRecord=d.streakRecord||0;S.streakRecordDate=d.streakRecordDate||'';
-      S.cards=d.cards||[];S.cardPurchases=d.cardPurchases||[];S.cardInvoicesPaid=d.cardInvoicesPaid||[];
-      S.acordos=d.acordos||[];S.investments=d.investments||[];S.investMovements=d.investMovements||[];
-      S.budgets=d.budgets||{};S.salary=d.salary||{day:0,amount:0};
-      S.partner=d.partner||{enabled:false,name:'Parceira',emoji:'💜',initialBalance:0};
-      S.monthlyClosings=d.monthlyClosings||{};
-      customCats=S.customCats;
-      S.transactions.forEach(t=>{if(!t.owner)t.owner='me';});
-      sync();renderAll();showToast('Backup importado!');
-    }catch(err){alert('Arquivo inválido: '+err.message);}
-    input.value='';
-  };
-  reader.readAsText(file);
+function exportBackup() {
+  if (!dataSession?.ready) return showToast('Aguarde a sincronização antes de exportar.');
+  downloadJson('novais-backup-' + td() + '.json', {
+    schema: 'novais-backup/2', exportedAt: new Date().toISOString(), data: dataSession.raw || Store.decode(S)
+  });
 }
-function clearAll(){
-  if(!confirm('Apagar TUDO? Inclui transações, cartões, acordos, investimentos. Não pode ser desfeito.'))return;
-  if(!confirm('Tem certeza absoluta?'))return;
-  S.transactions=[];S.trash=[];S.quickTx=[];S.customCats=[];
-  S.cards=[];S.cardPurchases=[];S.cardInvoicesPaid=[];
-  S.acordos=[];S.investments=[];S.investMovements=[];
-  S.budgets={};S.salary={day:0,amount:0};
-  S.partner={enabled:false,name:'Parceira',emoji:'💜',initialBalance:0};
-  S.monthlyClosings={};
-  S.initialBalance=0;S.monthlyGoal=0;S.savingsGoal=0;S.savingsDate='';S.streakRecord=0;
-  customCats=[];sync();renderAll();showToast('Tudo apagado');
+async function importBackup(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file || !dataSession?.ready || dataSession.writing) return;
+  const expected = Store.clone(dataSession.raw);
+  try {
+    if (file.size > 12 * 1024 * 1024) throw new Error('O limite para backups é 12 MB.');
+    const merged = Store.mergeBackup(Store.decode(expected), JSON.parse(await file.text()), F.validDate);
+    const sample = merged.conflicts.slice(0, 10).join(', ');
+    const message = merged.added + ' entradas ou configurações serão recuperadas. ' +
+      merged.conflicts.length + ' conflitos manterão a versão atual.' + (sample ? '\n' + sample : '');
+    if (!merged.added) return alert(message);
+    if (!confirm(message + '\nBaixar o backup anterior e confirmar?')) return;
+    if (!Store.same(expected, dataSession?.raw) || dataSession.writing) throw new Error('Os dados mudaram. Selecione o backup novamente.');
+    exportBackup();
+    installState(merged.state);
+    if (await sync({ reviewed: true, expected })) showToast('Backup restaurado.');
+  } catch (error) { alert(error.message); }
 }
-// ═══════════════════════════════════════════════════════════════
-// CORREÇÃO: calProjBar — template literal com color ternário
-// ═══════════════════════════════════════════════════════════════
-// (substitui o bloco de renderCal que está em Part 6)
-// A versão correta do projBar está embutida em renderCal() na Part 6
-// com a sintaxe correta — esta função sobrescreve para garantir:
 function renderCalProjBar(projEnd, y, m) {
   const projBar = document.getElementById('calProjBar');
   if (!projBar) return;
@@ -4986,14 +5137,12 @@ function renderCal() {
 
   renderCalProjBar(projEnd, y, m);
 
-  // Range para intensidade de cor
+  const ledger=cashForecast(F.monthEnd(pfx(y,m)+'-01'));
+  const calendarEntries=[...ledger.actual,...ledger.entries];
   const dayNets={};
   for (let d=1;d<=last;d++) {
     const ds=`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-    const dayTxs=S.transactions.filter(t=>t.date===ds);
-    let net=0;
-    dayTxs.forEach(t=>{ const {me}=getSplit(t); if (me<0||(me>0&&t.confirmed)) net+=me; });
-    dayNets[ds]=net;
+    dayNets[ds]=calendarEntries.filter(t=>t.date===ds).reduce((sum,row)=>sum+F.unit(row,'me'),0)/100;
   }
   const maxAbs=Math.max(1,...Object.values(dayNets).map(Math.abs));
 
@@ -5013,22 +5162,22 @@ function renderCal() {
     }
     if (isFut&&net!==0) cls+=' future-proj';
     if (calSel===ds)  cls+=' selected';
-    const absK=Math.abs(net)>=1000?(Math.abs(net)/1000).toFixed(1)+'k':Math.abs(net).toFixed(0);
+    const absK=fmt(net);
     html+=`<div class="${cls}" onclick="selCalDay('${ds}')">
-      ${d}${net!==0?`<div class="cal-day-amount">${net>=0?'+':'-'}${absK}</div>`:''}
+      ${d}${net!==0?`<div class="cal-day-amount">${absK}</div>`:''}
     </div>`;
   }
   document.getElementById('calGrid').innerHTML=html;
 
   const detBox=document.getElementById('calDayDetail');
   if (calSel) {
-    const dayItems=S.transactions.filter(t=>t.date===calSel).sort((a,b)=>a.createdAt-b.createdAt);
+    const dayItems=calendarEntries.filter(t=>t.date===calSel && F.unit(t,'me'));
     if (dayItems.length>0) {
       const txRows=dayItems.map(t=>{
         const c=getCat(t.category);
         const {me}=getSplit(t);
         return `<div class="cal-day-detail-tx">
-          <span>${c.emoji} ${t.desc}</span>
+          <span>${htmlText(c.emoji)} ${htmlText(t.desc)}</span>
           <span style="font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-size:12px;font-weight:700;color:${t.amount>0?'var(--green)':'var(--red)'}">${t.amount>0?'+':''}${fmt(me)}</span>
         </div>`;
       }).join('');
@@ -5036,7 +5185,7 @@ function renderCal() {
         <div style="font-size:12px;font-weight:700;color:var(--text3);margin-bottom:8px">${dateLabel(calSel)}</div>
         ${txRows}
         <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:12px">
-          <span style="color:var(--text3)">Saldo do dia</span>
+          <span style="color:var(--text3)">Variação no dia</span>
           <span style="font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-weight:700;color:${(dayNets[calSel]||0)>=0?'var(--green)':'var(--red)'}">${(dayNets[calSel]||0)>=0?'+':''}${fmt(dayNets[calSel]||0)}</span>
         </div>
       </div>`;
@@ -5094,5 +5243,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
+<script src="./js/workspace.js"></script>
 </body>
 </html>

@@ -42,6 +42,7 @@
   async function revision(input) {
     const state = Store.decode(input);
     delete state.v2.history;
+    delete state.v2.restoredHistory;
     delete state.streakRecord;
     delete state.streakRecordDate;
     const bytes = new TextEncoder().encode(canonical(Store.clean(state)));
@@ -57,11 +58,12 @@
     const state = Store.decode(input);
     state.v2.history ||= [];
     const history = state.v2.history;
-    assert(!history.some(row => row.id === file.batchId), 'Este arquivo já foi aplicado.');
+    const applied = [...history,...(state.v2.restoredHistory || [])];
+    assert(!applied.some(row => row.id === file.batchId), 'Este arquivo já foi aplicado.');
     assert(file.baseRevision === currentRevision, 'Os dados mudaram após a exportação. Exporte um contexto atualizado.');
     assert(Array.isArray(file.operations) && file.operations.length > 0 && file.operations.length <= 100, 'Informe de 1 a 100 operações.');
     const original = Store.clone(state);
-    const seen = new Set(history.flatMap(row => row.operationIds || []));
+    const seen = new Set(applied.flatMap(row => row.operationIds || []));
     const summary = [];
     for (const op of file.operations) {
       assert(Store.isObject(op) && Object.hasOwn(fields, op.type) &&

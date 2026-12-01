@@ -23,7 +23,10 @@
   function clean(value) {
     if (value == null) return null;
     if (typeof value !== 'object') return value;
-    if (Array.isArray(value)) return value.map(clean).filter(entry => entry != null);
+    if (Array.isArray(value)) {
+      const items = value.map(clean);
+      return items.some(entry => entry != null) ? items : null;
+    }
     const pairs = Object.entries(value).filter(([key]) => validKey(key))
       .map(([key, entry]) => [key, clean(entry)]).filter(([, entry]) => entry != null);
     return pairs.length ? Object.fromEntries(pairs) : null;
@@ -85,6 +88,15 @@
   const safeId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,120}$/.test(value);
   function validateLegacySource(source, validDate) {
     if (!isObject(source)) throw new Error('Conteúdo do backup inválido.');
+    for (const name of ['initialBalance','monthlyGoal','savingsGoal','streakRecord']) {
+      if (source[name] != null && (!['number','string'].includes(typeof source[name]) ||
+        !Number.isFinite(Number(source[name])) || Math.abs(Number(source[name])) > 1e10))
+        throw new Error('Valor inválido: ' + name);
+    }
+    for (const name of ['budgets','salary','partner','monthlyClosings','v2']) {
+      if (source[name] != null && !isObject(source[name])) throw new Error('Objeto inválido: ' + name);
+    }
+    if (source.v2?.version != null && source.v2.version !== 1) throw new Error('Planejamento de versão incompatível.');
     const idFields = ['id', 'cardId', 'category', 'investmentId', 'txIdMe', 'txIdPartner', 'groupId', 'acordoId'];
     for (const name of Object.keys(arrays)) {
       if (source[name] == null) continue;
@@ -137,17 +149,41 @@
       } else if (!same(state[name], source[name])) conflicts.push(name);
     }
     if (isObject(source.v2)) {
-      for (const key of ['marginCents', 'weeklyCapCents', 'reserveCents', 'cycles', 'envelopes', 'trips', 'wishes']) {
-        if (source.v2[key] == null) continue;
-        if (!Object.hasOwn(state.v2, key)) { state.v2[key] = clone(source.v2[key]); added++; }
-        else if (Array.isArray(source.v2[key]) && Array.isArray(state.v2[key])) {
-          for (const row of source.v2[key]) {
-            if (!isObject(row) || !safeId(row.id)) throw new Error('Registro de planejamento inválido.');
+      for (const key of ['marginCents','weeklyCapCents','reserveCents','cycles','envelopes','trips','wishes','reconciliations','dueOverrides']) {
+        const data = source.v2[key];
+        if (data == null) continue;
+        if (key.endsWith('Cents') && (!Number.isSafeInteger(data) || data < 0 || data > 1e11))
+          throw new Error('Valor de planejamento inválido.');
+        if (key === 'dueOverrides') {
+          if (!isObject(data) || Object.entries(data).some(([id,date])=>!safeId(id) || !validDate(date))) throw new Error('Vencimentos inválidos.');
+        } else if (!key.endsWith('Cents') && (!Array.isArray(data) || data.some(row => !isObject(row) || !safeId(row.id))))
+          throw new Error('Registros de planejamento inválidos.');
+        if (key === 'cycles' && data.some(row => !['me','partner'].includes(row.owner) || !Number.isInteger(row.day) ||
+          row.day < 1 || row.day > 31 || !Number.isSafeInteger(row.amountCents))) throw new Error('Ciclos inválidos.');
+        if (key === 'envelopes' && data.some(row => !['monthly','weekly','cycle'].includes(row.period) || !safeId(row.category) ||
+          !Number.isSafeInteger(row.amountCents) || row.amountCents <= 0 || (row.thresholds != null && !Array.isArray(row.thresholds))))
+          throw new Error('Orçamentos inválidos.');
+        if (key === 'trips' && data.some(row => row.items != null && (!Array.isArray(row.items) ||
+          row.items.some(item=>!isObject(item)||!safeId(item.id)||!validDate(item.date)||!Number.isSafeInteger(item.amountCents)))))
+          throw new Error('Despesas de viagem inválidas.');
+        if (!Object.hasOwn(state.v2, key)) { state.v2[key] = clone(data); added++; }
+        else if (Array.isArray(data) && Array.isArray(state.v2[key])) {
+          for (const row of data) {
             const existing = state.v2[key].find(item => item.id === row.id);
             if (!existing) { state.v2[key].push(clone(row)); added++; }
             else if (!same(clean(existing), clean(row))) conflicts.push('v2/' + key + '/' + row.id);
           }
-        } else if (!same(state.v2[key], source.v2[key])) conflicts.push('v2/' + key);
+        } else if (!same(state.v2[key], data)) conflicts.push('v2/' + key);
+      }
+      const audit = [...(Array.isArray(source.v2.history) ? source.v2.history : []),
+        ...(Array.isArray(source.v2.restoredHistory) ? source.v2.restoredHistory : [])];
+      for (const row of audit) {
+        if (!isObject(row) || !safeId(row.id) || typeof row.label !== 'string' || typeof row.at !== 'string') continue;
+        if ([...(state.v2.history || []),...(state.v2.restoredHistory || [])].some(existing=>existing.id === row.id)) continue;
+        state.v2.restoredHistory ||= [];
+        state.v2.restoredHistory.push({ id:row.id,label:row.label,at:row.at,undoneAt:row.undoneAt,
+          operationIds:(Array.isArray(row.operationIds) ? row.operationIds : []).filter(safeId) });
+        added++;
       }
     }
     return { state, added, conflicts };
