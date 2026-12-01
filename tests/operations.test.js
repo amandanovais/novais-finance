@@ -1,0 +1,99 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const F = require('../js/finance');
+const S = require('../js/storage');
+const O = require('../js/operations');
+const statement = require('../js/statements');
+
+const today = '2026-06-08';
+const options = { today, categories: ['pets','outros','salario','fatura'], now: Date.parse(today) };
+const original = { initialBalance: 4042.63, transactions: {
+  old_key: { id:'pay', date:'2026-06-01', amount:1000, desc:'Salário', category:'salario', confirmed:true, extraFutureField:'orig' },
+  debit: { id:'debit', date:'2026-06-02', amount:-1000, desc:'Conta', category:'outros' }
+}, futureField:{ important:'preserve' }, partner:{enabled:true,initialBalance:25} };
+async function envelope(state, operations, id = 'batch-1') {
+  return { schema:O.schema, exportId:'export-1', batchId:id, baseRevision:await O.revision(state), operations };
+}
+async function prepare(state, file) {
+  return O.prepare(state,file,{...options,currentRevision:await O.revision(state)});
+}
+const operation = (type, properties, id = 'op-1') => ({ id,type,...properties });
+
+test('prevê conciliação parcial, preserva pendência e desfaz sem perder saldo anterior', async () => {
+  const op = operation('reconcile',{targetCents:350000,date:today,items:[
+    {type:'createTransaction',desc:'Pets',amountCents:-15000,category:'pets'}
+  ]});
+  const prepared = await prepare(original,await envelope(original,[op]));
+  assert.equal(prepared.state.v2.reconciliations[0].remainingCents,-39263);
+  assert.equal(F.ledger(prepared.state,today,today).current,389263);
+  assert.equal(F.ledger(prepared.state,today,today).safe,0);
+  assert.equal(F.ledger(S.decode(original),today,today).current,404263);
+  const undone = O.undo(prepared.state,'batch-1');
+  assert.equal(undone.transactions.length,2);
+  assert.equal(undone.v2.reconciliations,undefined);
+  assert.ok(undone.v2.history[0].undoneAt);
+});
+
+test('conciliação completa usa a natureza da movimentação de cada conta', async () => {
+  const op = operation('reconcile',{targetCents:350000,date:today,items:[
+    {type:'transfer',toOwner:'partner',desc:'Envio para conta conjunta',amountCents:54263}
+  ]});
+  const { state } = await prepare(original,await envelope(original,[op]));
+  assert.equal(state.v2.reconciliations[0].remainingCents,0);
+  assert.equal(F.ledger(state,today,today).current,350000);
+  assert.equal(F.ledger(state,today,today,{scope:'combined'}).current,406763);
+  assert.equal(F.monthly(state,'2026-06',today,'combined').expense,-100000);
+});
+
+test('esquema inválido, datas impossíveis, valores fracionários e protótipos são rejeitados', async () => {
+  const good = {desc:'Pets',amountCents:-100,date:today,category:'pets'};
+  for (const patch of [{cmd:'alert(1)'},{date:'2026-02-30'},{amountCents:-1.3},{desc:'<img src=x>'},{category:'desconhecida'}]) {
+    const file = await envelope(original,[operation('createTransaction',{...good,...patch})]);
+    await assert.rejects(prepare(original,file));
+  }
+  assert.throws(() => S.verifyTree(JSON.parse('{"__proto__":{"polluted":true}}')));
+});
+
+test('importação idempotente e conflito por alteração depois da exportação', async () => {
+  const op = operation('createTransaction',{desc:'Pets',amountCents:-100,date:today,category:'pets'});
+  const file = await envelope(original,[op]);
+  const { state } = await prepare(original,file);
+  await assert.rejects(prepare(state,file),/já foi aplicado/);
+  await assert.rejects(prepare({...original,initialBalance:100},file),/mudaram após a exportação/);
+  await assert.rejects(prepare(state,await envelope(state,[{...op,id:'op-2'}],'batch-2')),/duplicado/);
+  await assert.rejects(prepare(state,await envelope(state,[op],'batch-2')),/duplicada/);
+  const undone = O.undo(state,file.batchId);
+  await assert.rejects(prepare(undone,file),/já foi aplicado/);
+});
+
+test('desfazer preserva novas linhas, mas recusa se a linha original foi editada', async () => {
+  const op = operation('createTransaction',{desc:'Compra',amountCents:-200,date:today,category:'pets'});
+  const { state } = await prepare(original,await envelope(original,[op]));
+  const modified = S.clone(state);
+  modified.transactions.at(-1).amount = -100;
+  assert.throws(()=>O.undo(modified,'batch-1'),/alterado depois/);
+  state.transactions.push({ id:'third', desc:'Outro dispositivo', amount:1, date:today });
+  assert.equal(O.undo(state,'batch-1').transactions.at(-1).id,'third');
+});
+
+test('compatibilidade de backup, campos desconhecidos e chaves de registros', () => {
+  const old = {version:'novais-v9',transactions:[original.transactions.old_key,{id:'new',date:today,desc:'Novo',amount:30}]};
+  const before = S.decode(original);
+  const { state, added } = S.mergeBackup(before,old,F.validDate);
+  assert.equal(added,1);
+  const result = S.encodeChanges(original,before,state);
+  assert.deepEqual(result.futureField,original.futureField);
+  assert.deepEqual(result.transactions.old_key,original.transactions.old_key);
+  assert.equal(result.transactions.new.amount,30);
+  assert.equal(S.mergeBackup(state,old,F.validDate).added,0);
+  const difference = {version:'novais-v9',transactions:[{...original.transactions.old_key,amount:5}]};
+  assert.equal(S.mergeBackup(state,difference,F.validDate).conflicts.length,1);
+});
+
+test('CSV e OFX são analisados como dados e validam valores e datas', () => {
+  assert.deepEqual(statement.parse('data;descrição;valor\n08/06/2026;"Pet, comida";-1.250,12'),
+    [{date:today,desc:'Pet, comida',amountCents:-125012}]);
+  assert.deepEqual(statement.parse('<OFX><STMTTRN><DTPOSTED>20260608000000[-3:BRT]\n<TRNAMT>100.25\n<MEMO>Pagamento</STMTTRN></OFX>'),
+    [{date:today,desc:'Pagamento',amountCents:10025}]);
+  assert.throws(()=>statement.parse('data,descricao,valor\n2026-12-32,Pet,12'));
+});
