@@ -26,7 +26,7 @@ test('saldo real, despesas atrasadas, ordem cronológica e recuperação', () =>
   assert.equal(forecast.lowest, -11000);
   assert.equal(forecast.end, 39000);
   assert.equal(forecast.safe, 0);
-  assert.equal(forecast.committed, 22000);
+  assert.equal(F.cashWindow(forecast,forecast.nextIncome.date).outflow, 22000);
 });
 
 test('parcelas atravessam fechamento, ano e fevereiro; fatura paga entra uma vez', () => {
@@ -74,4 +74,57 @@ test('dias sem gastos incluem compras no cartão e excluem liquidação de fatur
     transactions: [tx('invoice', '2026-01-09', -20, { category: 'fatura', confirmed: true })] };
   assert.equal(F.noSpendDays(state, '2026-01-10'), 3);
   assert.equal(F.noSpendDays({}, '2026-01-10'), 0);
+});
+
+test('falta até o próximo recebimento, fechamento do mês e pior déficit em 12 meses têm cortes distintos', () => {
+  const state = { initialBalance:4042.63, transactions:[
+    tx('moradia','2026-01-08',-1800,{status:'planned'}),
+    tx('fatura','2026-01-10',-4442.63,{status:'planned'}),
+    tx('recebimento','2026-01-15',3862.60,{status:'planned'}),
+    tx('compromisso','2026-01-15',-4869.65,{status:'planned'}),
+    tx('salário','2026-01-26',3667.95,{status:'planned',category:'salario'}),
+    tx('despesa-posterior','2026-04-09',-30080.70,{status:'planned'})
+  ] };
+  const cash = F.ledger(state,today,'2026-12-31');
+  assert.equal(cash.nextIncome.id,'recebimento');
+  const short = F.cashWindow(cash,cash.nextIncome.date);
+  const month = F.cashWindow(cash,F.monthEnd(today));
+  assert.equal(short.outflow,1111228);
+  assert.equal(short.needed,320705);
+  assert.equal(short.lowestDate,'2026-01-15');
+  assert.equal(month.end,46090);
+  assert.equal(month.lowest,-320705);
+  assert.equal(cash.lowest,-2961980);
+  assert.equal(cash.lowestDate,'2026-04-09');
+  assert.equal(cash.needed,2961980);
+  assert.equal(cash.safe,0);
+});
+
+test('com o mesmo saldo final, contas antes do recebimento pedem mais caixa', () => {
+  const scenario = billDate => F.ledger({ initialBalance:50, transactions:[
+    tx('bill',billDate,-200,{status:'planned'}),
+    tx('income','2026-01-10',300,{status:'planned'}),
+    tx('refund','2026-01-02',10,{kind:'refund',status:'planned'}),
+    tx('withdraw','2026-01-02',10,{kind:'withdrawal',status:'planned'})
+  ] },today,'2026-01-31');
+  const before = scenario('2026-01-09'), sameDay = scenario('2026-01-10');
+  assert.equal(before.nextIncome.id,'income');
+  assert.equal(before.end,sameDay.end);
+  assert.equal(F.cashWindow(before,before.nextIncome.date).needed,13000);
+  assert.equal(F.cashWindow(sameDay,sameDay.nextIncome.date).needed,0);
+});
+
+test('lançamento vinculado a fatura sem marca de baixa reduz a obrigação virtual pelo mesmo valor', () => {
+  const state = { initialBalance:1000, cards:[{id:'c',name:'Cartão',closingDay:20,dueDay:5}],
+    cardPurchases:[{id:'p', cardId:'c', amount:300, date:'2025-12-19', owner:'me'}],
+    transactions:[
+      tx('linked','2026-01-01',-100,{confirmed:true,invoiceRef:{cardId:'c',invoiceKey:'2025-12'}}),
+      tx('unlinked','2026-01-06',-100,{status:'planned',category:'fatura'})
+    ] };
+  const cash = F.ledger(state,today,'2026-01-31');
+  assert.equal(cash.current,90000);
+  assert.equal(cash.entries.find(row=>row.isVirtual).amountCents,-20000);
+  assert.equal(cash.end,60000);
+  state.transactions[0].amount = -300;
+  assert.equal(F.invoiceEntries(state).length,0);
 });
