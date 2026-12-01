@@ -112,3 +112,15 @@ test('a conta conjunta preserva os saldos individuais e consolida a transferênc
   assert.equal(F.ledger(next.state,today,today,{scope:'combined'}).current,461763);
   assert.equal(F.ledger(next.state,today,today,{scope:'joint'}).current,56000);
 });
+
+test('pagamento de cartão da conta conjunta elimina a obrigação e baixa apenas seu caixa', async () => {
+  const source = {...original, v2:{version:1,joint:{enabled:true,name:'Família',initialBalanceCents:50000}},
+    cards:[{id:'credit',name:'Cartão',closingDay:20,dueDay:5}],
+    cardPurchases:[{id:'p',cardId:'credit',amount:100,category:'pets',date:'2026-05-19',owner:'joint',installments:1}] };
+  const op = operation('confirmPayment',{cardId:'credit',invoiceKey:'2026-05',date:today});
+  const { state } = await prepare(source,await envelope(source,[op]));
+  assert.equal(F.invoiceEntries(state).length,0);
+  assert.equal(F.ledger(state,today,today,{scope:'joint'}).current,40000);
+  assert.equal(F.ledger(state,today,today,{scope:'me'}).current,404263);
+  assert.equal(state.cardInvoicesPaid[0].txIdJoint,'v2_op-1_joint');
+});

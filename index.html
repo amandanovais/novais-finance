@@ -2016,7 +2016,7 @@ function getCardInvoiceKeys(cardId) {
 
 function getInvoiceSplit(cardId, invoiceKey) {
   const installments = getCardOpenInstallments(cardId).filter(i=>i.invoiceKey===invoiceKey);
-  let me=0, partner=0;
+  let me=0, partner=0, joint=0;
   installments.forEach(i => {
     const parts = F.split(i.amountCents,i.owner,i.splitMe);
     me+=parts.me; partner+=parts.partner;
@@ -4229,10 +4229,16 @@ function confirmPayInvoice(){
   const card=S.cards.find(c=>c.id===cardId);
   const[y,m]=invoiceKey.split('-').map(Number);
   const lbl=`${MS[m-1]}/${y}`;
-  let txIdMe=null,txIdPartner=null;
+  let txIdMe=null,txIdPartner=null,txIdJoint=null;
   if(splitMe>0){txIdMe=genId();S.transactions.push({id:txIdMe,desc:`Fatura ${card.name} (${lbl})`,amount:-splitMe,date:paidDate,type:'expense',category:'fatura',recurrence:'none',notes:`Pagamento ${lbl}`,confirmed:true,owner:'me',invoiceRef:{cardId,invoiceKey},createdAt:Date.now()});}
   if(splitPartner>0&&S.partner.enabled){txIdPartner=genId();S.transactions.push({id:txIdPartner,desc:`Fatura ${card.name} (${lbl})`,amount:-splitPartner,date:paidDate,type:'expense',category:'fatura',recurrence:'none',notes:`Parte de ${getPartnerName()}`,confirmed:true,owner:'partner',invoiceRef:{cardId,invoiceKey},createdAt:Date.now()});}
-  S.cardInvoicesPaid.push({invoiceKey,cardId,paidAt:Date.now(),paidDate,txIdMe,txIdPartner,amountMe:splitMe,amountPartner:splitPartner});
+  if (split.joint>0) {
+    txIdJoint=genId();
+    S.transactions.push({id:txIdJoint,desc:`Fatura ${card.name} (${lbl})`,amount:-split.joint,date:paidDate,type:'expense',
+      category:'fatura',recurrence:'none',confirmed:true,owner:'joint',invoiceRef:{cardId,invoiceKey},createdAt:Date.now()});
+  }
+  S.cardInvoicesPaid.push({invoiceKey,cardId,paidAt:Date.now(),paidDate,txIdMe,txIdPartner,txIdJoint,
+    amountMe:splitMe,amountPartner:splitPartner,amountJoint:split.joint});
   closeModal('payInvoiceModal');sync();renderCardsPage();showToast(`Fatura ${lbl} paga! ✅`);payInvoiceData=null;
 }
 function unpayInvoice(cardId,invoiceKey){

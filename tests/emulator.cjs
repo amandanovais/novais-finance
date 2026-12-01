@@ -88,6 +88,11 @@ async function main() {
     assert.equal(await b.evaluate(()=>dataSession.raw.transactions.legacy_key.id),'legacy_tx');
 
     await a.getByRole('button',{name:'Mais',exact:true}).click();
+    await a.locator('#v2JointForm input[name=enabled]').check();
+    await a.locator('#v2JointForm input[name=name]').fill('Conta conjunta fictícia');
+    await a.locator('#v2JointForm input[name=balance]').fill('500');
+    await a.getByRole('button',{name:'Salvar conta conjunta'}).click();
+    await b.waitForFunction(()=>S.v2?.joint?.initialBalanceCents===50000);
     await a.getByRole('button',{name:'ChatGPT — Meu assistente financeiro'}).click();
     await a.locator('input[value=transactions]').check();
     const download = a.waitForEvent('download');
@@ -128,6 +133,9 @@ async function main() {
     await a.getByRole('button',{name:'Planejar',exact:true}).click();
     await a.getByRole('heading',{name:'Projeção de 12 meses'}).waitFor();
     assert.equal(await a.locator('#v2Months tbody tr').count(),12);
+    await a.locator('#v2CashScope').selectOption('joint');
+    assert.match(await a.locator('#v2CashSummary').innerText(),/500,00/);
+    await a.locator('#v2CashScope').selectOption('me');
     await a.getByRole('button',{name:'Posso comprar?',exact:true}).click();
     await a.locator('#v2BuyForm input[name=desc]').fill('Compra simulada');
     await a.locator('#v2BuyForm input[name=amount]').fill('101.01');

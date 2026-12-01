@@ -552,7 +552,7 @@ window.V2 = (() => {
     if (selected.has('cards')) {
       context.cards = select(state.cards,['id','name','owner','limit','closingDay','dueDay','personalLimit','archived']);
       context.cardPurchases = select(state.cardPurchases,['id','cardId','desc','date','category','amount','owner','splitMe','installments'],true);
-      context.paidInvoices = select(state.cardInvoicesPaid,['cardId','invoiceKey','paidDate','amountMe','amountPartner'])
+      context.paidInvoices = select(state.cardInvoicesPaid,['cardId','invoiceKey','paidDate','amountMe','amountPartner','amountJoint'])
         .filter(row=>row.paidDate>=from && row.paidDate<=until);
       context.openInvoices = F.invoiceEntries(state).filter(row=>row.date>=from&&row.date<=until);
     }

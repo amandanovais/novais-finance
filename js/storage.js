@@ -97,7 +97,7 @@
       if (source[name] != null && !isObject(source[name])) throw new Error('Objeto inválido: ' + name);
     }
     if (source.v2?.version != null && source.v2.version !== 1) throw new Error('Planejamento de versão incompatível.');
-    const idFields = ['id', 'cardId', 'category', 'investmentId', 'txIdMe', 'txIdPartner', 'groupId', 'acordoId'];
+    const idFields = ['id', 'cardId', 'category', 'investmentId', 'txIdMe', 'txIdPartner', 'txIdJoint', 'groupId', 'acordoId'];
     for (const name of Object.keys(arrays)) {
       if (source[name] == null) continue;
       if (typeof source[name] !== 'object') throw new Error('Lista inválida: ' + name);
