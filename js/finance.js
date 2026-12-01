@@ -1,0 +1,257 @@
+/* Motor financeiro puro. Os registros legados continuam em reais. */
+(function (root, factory) {
+  const finance = factory();
+  if (typeof module !== 'undefined') module.exports = finance;
+  else root.NovaisFinance = finance;
+})(globalThis, () => {
+  const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  const dayMs = 86400000;
+  function cents(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 0;
+    const [mantissa, exponent = 0] = Math.abs(number).toString().split('e');
+    const result = Math.round(Number(mantissa + 'e' + (+exponent + 2)));
+    if (!Number.isSafeInteger(result)) throw new RangeError('Valor fora do intervalo monetário');
+    return (number < 0 ? -result : result) || 0;
+  }
+  const brl = value => currency.format(value / 100);
+  const iso = date => date.toISOString().slice(0, 10);
+  const day = value => Date.parse(value + 'T00:00:00Z');
+  const plusDays = (value, count) => iso(new Date(day(value) + count * dayMs));
+  const daysBetween = (first, last) => (day(last) - day(first)) / dayMs;
+  const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(day(value)) && iso(new Date(day(value))) === value;
+  function plusMonths(date, months, nominal) {
+    const [y, m, d] = date.split('-').map(Number);
+    const last = new Date(Date.UTC(y, m + months, 0));
+    last.setUTCDate(Math.min(nominal || d, last.getUTCDate()));
+    return iso(last);
+  }
+  const monthEnd = date => plusMonths(date, 0, 31);
+  function split(amount, owner, share) {
+    if (owner === 'partner') return { me: 0, partner: amount };
+    if (owner === 'joint') return { me: 0, partner: 0 };
+    if (owner !== 'shared') return { me: amount, partner: 0 };
+    const ratio = Number.isFinite(Number(share ?? 50)) ? Number(share ?? 50) : 50;
+    const me = Math.sign(amount) * Math.round(Math.abs(amount) * Math.min(100, Math.max(0, ratio)) / 100);
+    return { me, partner: amount - me };
+  }
+  function installment(amount, count, index) {
+    const absolute = Math.abs(amount);
+    return Math.sign(amount) * (Math.floor(absolute / count) + Number(index <= absolute % count));
+  }
+  function invoiceCycle(date, index, closingDay, dueDay) {
+    const month = plusMonths(date, index - 1 + Number(Number(date.slice(-2)) > closingDay), 1);
+    return {
+      invoiceKey: month.slice(0, 7),
+      dueDate: plusMonths(month, Number(dueDay <= closingDay), dueDay),
+      installmentNumber: index
+    };
+  }
+  function cardInstallments(state, card, openOnly = false) {
+    const key = String(card.id);
+    const paid = new Set((state.cardInvoicesPaid || []).filter(row => String(row.cardId) === key).map(row => row.invoiceKey));
+    return (state.cardPurchases || []).filter(p => String(p.cardId) === key && validDate(p.date)).flatMap(p => {
+      const count = Math.min(600, Math.max(1, Math.trunc(Number(p.installments) || 1)));
+      return Array.from({ length: count }, (_, i) => {
+        const cycle = invoiceCycle(p.date, i + 1, Number(card.closingDay) || 1, Number(card.dueDay) || 1);
+        return { ...cycle, purchaseId: p.id, desc: p.desc, category: p.category, owner: p.owner || 'me',
+          splitMe: p.splitMe, splitPartner: p.splitPartner, purchaseDate: p.date, totalInstallments: count,
+          amountCents: installment(cents(p.amount), count, i + 1), paid: paid.has(cycle.invoiceKey) };
+      }).filter(row => !openOnly || !row.paid);
+    });
+  }
+  function invoiceEntries(state) {
+    return (state.cards || []).flatMap(card => {
+      const invoices = new Map();
+      for (const entry of cardInstallments(state, card, true)) {
+        const key = entry.invoiceKey;
+        if (!invoices.has(key)) invoices.set(key, { date: entry.dueDate, me: 0, partner: 0, joint: 0 });
+        const parts = split(entry.amountCents, entry.owner, entry.splitMe);
+        invoices.get(key).me += parts.me;
+        invoices.get(key).partner += parts.partner;
+        if (entry.owner === 'joint') invoices.get(key).joint += entry.amountCents;
+      }
+      return [...invoices.entries()].flatMap(([key, value]) => ['me', 'partner', 'joint'].filter(owner => value[owner] > 0)
+        .map(owner => ({
+          id: ['vf', card.id, key, owner].join('_'), desc: 'Fatura ' + card.name + ' (' + key + ')',
+          date: value.date, amount: -value[owner] / 100, category: 'fatura', kind: 'invoice',
+          owner, confirmed: false, isVirtual: true, cardId: card.id, invoiceKey: key
+        })));
+    });
+  }
+  function agreements(state, includePayroll = false) {
+    return (state.acordos || []).filter(a => validDate(a.startDate) && (includePayroll || !a.withheldInNetSalary))
+      .flatMap(a => {
+        const total = Math.min(600, Math.trunc(Number(a.totalInstallments) || 0));
+        const paid = Math.max(0, Math.trunc(Number(a.paidInstallments) || 0));
+        return Array.from({ length: Math.max(0, total - paid) }, (_, i) => {
+          const n = paid + i + 1;
+          return { id: 'vacordo_' + a.id + '_' + n, desc: a.name + ' (' + n + '/' + total + ')',
+            date: plusMonths(a.startDate, n - 1), amount: -Math.abs(cents(a.installmentAmount)) / 100,
+            category: 'outros', confirmed: false, owner: a.owner || 'me', isVirtualAcordo: true,
+            acordoId: a.id, kind: 'agreement' };
+        });
+      });
+  }
+  function kind(row) {
+    if (row.kind) return row.kind;
+    if (row.invoiceRef || row.category === 'fatura') return 'invoice';
+    if (row.investmentMoveId || (row.category === 'investimento' && /^(Aporte|Resgate): /.test(row.desc || '')))
+      return row.amount < 0 ? 'contribution' : 'withdrawal';
+    return row.amount < 0 ? 'expense' : 'income';
+  }
+  const internal = row => ['transfer', 'contribution', 'withdrawal'].includes(kind(row));
+  const realized = (row, today) => row.date <= today && (row.status === 'realized' ||
+    (!row.status && (row.confirmed === true || (row.confirmed == null && row.amount < 0))));
+  function compare(a, b) {
+    return a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id));
+  }
+  function unit(row, scope) {
+    const amount = cents(row.amount);
+    if (scope === 'combined') return amount;
+    if (scope === 'joint') return row.owner === 'joint' ? amount : 0;
+    return split(amount, row.owner, row.splitMe)[scope];
+  }
+  function startBalance(state, scope) {
+    const me = cents(state.initialBalance);
+    const partner = cents(state.partner?.initialBalance);
+    const joint = Number.isSafeInteger(state.v2?.joint?.initialBalanceCents) ? state.v2.joint.initialBalanceCents : 0;
+    return scope === 'combined' ? me + partner + joint : scope === 'joint' ? joint : scope === 'partner' ? partner : me;
+  }
+  function salaryEstimates(state, today, until, transactions) {
+    const cycles = state.v2?.cycles || [];
+    const schedules = cycles.filter(c => c.estimate).map(c => ({ ...c, nominal: c.day }));
+    if (state.partner?.enabled && cents(state.partner.salaryAmount) > 0 &&
+      !cycles.some(c => c.owner === 'partner')) {
+      schedules.push({ id: 'legacy_partner', name: 'Salário da parceira', owner: 'partner',
+        amountCents: cents(state.partner.salaryAmount), businessDay: 5 });
+    }
+    const rows = [];
+    for (let month = today.slice(0, 7) + '-01'; month <= until; month = plusMonths(month, 1)) {
+      for (const schedule of schedules) {
+        let date = plusMonths(month, 0, schedule.nominal || 1);
+        if (schedule.businessDay) {
+          let count = 0;
+          while (true) {
+            const weekday = new Date(day(date)).getUTCDay();
+            if (weekday > 0 && weekday < 6 && ++count === schedule.businessDay) break;
+            date = plusDays(date, 1);
+          }
+        }
+        if (date < today || date > until) continue;
+        const budgetMonth = month.slice(0, 7);
+        const duplicate = transactions.some(row =>
+          (row.budgetMonth || row.date.slice(0, 7)) === budgetMonth &&
+          row.amount > 0 && !internal(row) && (row.owner || 'me') === schedule.owner &&
+          (row.cycleId === schedule.id || (cents(row.amount) === schedule.amountCents && Math.abs(daysBetween(date, row.date)) <= 5)));
+        if (!duplicate) rows.push({ id: 'salary_' + schedule.id + '_' + month, desc: schedule.name,
+          date, amount: schedule.amountCents / 100, kind: 'income', category: 'salario', owner: schedule.owner,
+          cycleId: schedule.id, budgetMonth, estimated: true, status: 'planned' });
+      }
+    }
+    return rows;
+  }
+  function ledger(state, today, until, { scope = 'me', moves = {}, extra = [], estimates = true } = {}) {
+    const recorded = [...(state.transactions || []), ...extra].filter(row => validDate(row.date)).sort(compare);
+    const actual = recorded.filter(row => realized(row, today));
+    let balance = startBalance(state, scope);
+    const running = Object.create(null);
+    for (const row of actual) {
+      balance += unit(row, scope);
+      running[row.id] = balance;
+    }
+    const current = balance;
+    const travel = (state.v2?.trips || []).flatMap(trip => (trip.items || []).filter(item =>
+      !item.paid && !item.purchaseId && !item.transactionId).map(item => ({
+      id: 'trip_' + item.id, desc: trip.name + ' · ' + item.name, amount: -item.amountCents / 100,
+      date: item.date, owner: trip.owner || 'me', kind: 'travel', status: 'planned'
+    })));
+    const optional = estimates ? salaryEstimates(state, today, until, recorded) : [];
+    const future = [...recorded.filter(row => !realized(row, today)), ...invoiceEntries(state),
+      ...agreements(state), ...optional, ...travel]
+      .filter(row => validDate(row.date))
+      .map(row => ({ ...row, originalDate: row.date, date: moves[row.id] || state.v2?.dueOverrides?.[row.id] || row.date,
+        amountCents: unit(row, scope) }))
+      .filter(row => row.amountCents && row.date <= until && (row.date >= today || row.amountCents < 0))
+      .map(row => ({ ...row, date: row.date < today ? today : row.date }))
+      .sort((a, b) => a.date.localeCompare(b.date) ||
+        Number(b.amountCents > 0) - Number(a.amountCents > 0) || compare(a, b));
+    const entries = future.map(row => ({ ...row, balance: balance += row.amountCents }));
+    const lowest = entries.reduce((minimum,row) => Math.min(minimum,row.balance),current);
+    const firstDeficit = current < 0 ? { date: today, balance: current } : entries.find(row => row.balance < 0);
+    const lastDeficit = entries.findLastIndex(row => row.balance < 0);
+    const recovery = firstDeficit && entries[lastDeficit + 1]?.balance >= 0 ? entries[lastDeficit + 1] : null;
+    const nextIncome = entries.find(row => row.amountCents > 0 && !internal(row) && kind(row) !== 'refund' &&
+      (row.cycleId || row.category === 'salario')) || entries.find(row => row.amountCents > 0 && !internal(row) && kind(row) !== 'refund');
+    const committed = -entries.filter(row => row.amountCents < 0 && (!nextIncome || row.date <= nextIncome.date))
+      .reduce((total, row) => total + row.amountCents, 0);
+    const margin = Math.max(0, Number(state.v2?.marginCents) || 0);
+    const pendingBalance = (state.v2?.reconciliations || []).some(row => !row.superseded && row.remainingCents &&
+      (row.owner === scope || scope === 'combined'));
+    return { current, running, actual, entries, lowest, firstDeficit, recovery, nextIncome, committed,
+      needed: Math.max(0, -lowest), safe: pendingBalance ? 0 : Math.max(0, lowest - margin), end: balance, margin, scope };
+  }
+  function monthly(state, month, today, scope = 'me') {
+    const totals = { income: 0, expense: 0, expected: 0, plannedExpense: 0 };
+    for (const row of state.transactions || []) {
+      if (!validDate(row.date) || (row.budgetMonth || row.date.slice(0, 7)) !== month || internal(row)) continue;
+      const amount = unit(row, scope);
+      if (amount > 0 && kind(row) !== 'refund') totals[realized(row, today) ? 'income' : 'expected'] += amount;
+      else totals[realized(row, today) ? 'expense' : 'plannedExpense'] += amount;
+    }
+    return totals;
+  }
+  function categorySpend(state, category, from, until, today, scope = 'me', { realizedOnly = false } = {}) {
+    const direct = (state.transactions || []).filter(row => (row.amount < 0 || kind(row) === 'refund') && row.date >= from && row.date <= until &&
+      row.category === category && kind(row) !== 'invoice' && !internal(row) && (!realizedOnly || realized(row,today)))
+      .reduce((sum, row) => sum - unit(row, scope), 0);
+    const credit = (state.cardPurchases || []).filter(row => row.category === category && row.date >= from &&
+      row.date <= until && row.date <= today).reduce((sum, row) => sum + unit(row, scope), 0);
+    return direct + credit;
+  }
+  function noSpendDays(state, today, scope = 'me') {
+    const actual = (state.transactions || []).filter(row => validDate(row.date) && realized(row, today) && unit(row, scope));
+    const credit = (state.cardPurchases || []).filter(row => validDate(row.date) && row.date <= today && unit(row, scope) > 0);
+    const observed = [...actual, ...credit].map(row => row.date).sort();
+    if (!observed.length) return 0;
+    const spending = [...actual.filter(row => row.amount < 0 && !internal(row) && kind(row) !== 'invoice'), ...credit]
+      .map(row => row.date).sort().at(-1);
+    return spending ? daysBetween(spending, today) : daysBetween(observed[0], today) + 1;
+  }
+  function investmentAmount(state, asset, date) {
+    if (validDate(asset.startDate) && asset.startDate > date) return 0;
+    return Math.max(0, (state.investMovements || []).filter(row => row.investmentId === asset.id &&
+      validDate(row.date) && row.date <= date).reduce((sum,row) =>
+      sum + (row.type === 'withdraw' ? -1 : 1) * cents(row.amount), cents(asset.amount)));
+  }
+  function wealthHistory(state, today, scope = 'me', count = 6) {
+    return Array.from({length:count},(_,i) => {
+      const end = i === count - 1 ? today : monthEnd(plusMonths(today,i-count+1));
+      const actual = (state.transactions || []).filter(row => validDate(row.date) && realized(row,end));
+      const bank = actual.reduce((sum,row) => sum + unit(row,scope),startBalance(state,scope));
+      const invested = (state.investments || []).filter(row => scope === 'combined' || (row.owner || 'me') === scope)
+        .reduce((sum,row) => sum + investmentAmount(state,row,end),0);
+      return { month:end.slice(0,7), bank, invested, gross:bank+invested };
+    });
+  }
+  function months(state, today, options = {}) {
+    const start = today.slice(0, 7) + '-01';
+    const forecast = ledger(state, today, monthEnd(plusMonths(start, 11)), options);
+    let balance = forecast.current;
+    return Array.from({ length: 12 }, (_, index) => {
+      const month = plusMonths(start, index).slice(0, 7);
+      const entries = forecast.entries.filter(row => row.date.startsWith(month));
+      const opening = balance;
+      for (const row of entries) balance = row.balance;
+      return { month, opening, end: balance, lowest: Math.min(opening, ...entries.map(row => row.balance)),
+        income: entries.filter(row => row.amountCents > 0 && !internal(row) && kind(row) !== 'refund').reduce((sum, row) => sum + row.amountCents, 0),
+        outflow: -entries.filter(row => row.amountCents < 0).reduce((sum, row) => sum + row.amountCents, 0),
+        debt: -entries.filter(row => ['invoice', 'agreement'].includes(kind(row))).reduce((sum, row) => sum + row.amountCents, 0),
+        estimated: entries.filter(row => row.estimated).reduce((sum, row) => sum + row.amountCents, 0) };
+    });
+  }
+  return { cents, brl, validDate, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
+    cardInstallments, invoiceEntries, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
+    monthly, categorySpend, noSpendDays, investmentAmount, wealthHistory, months };
+});

@@ -1,0 +1,62 @@
+# Revisão do NovAI$ 2.0
+
+## Arquitetura e auditoria
+
+A revisão partiu de `55e3df7`. O repositório continha `index.html` e `README.md`. A aplicação estática carrega o SDK Firebase compatível 9.23.0 e Chart.js 4.4.0. Usa **Realtime Database** e autenticação do Google, com o estado financeiro no caminho `users/{uid}`. Os arquivos relativos continuam funcionando no subdiretório do GitHub Pages. Nenhuma configuração de deploy foi adicionada.
+
+O estado legado é mantido em reais. A camada de cálculo converte na entrada e soma inteiros em centavos. O caminho do usuário, UIDs, objetos existentes e campos desconhecidos são preservados. O objeto aditivo `v2` tem versão 1. A leitura de dados antigos preserva os registros brutos e dispensa migração destrutiva. A transação de escrita compara o último snapshot recebido antes de enviar alterações e recusa uma versão concorrente. O aplicativo mostra o estado atualizado quando detecta conflito. Uma aba com a versão anterior pode regravar o nó inteiro, por isso, durante a adoção, todos os dispositivos devem atualizar a página antes de editar.
+
+| Sintoma | Causa observada e correção |
+| --- | --- |
+| Negativos sem sinal | O formatador usava valor absoluto. A moeda assinada agora usa o formatador de BRL com centavos. |
+| Saldos divergentes e projeção vazia | As telas usavam filtros diferentes para datas e confirmações. A projeção central separa histórico, saldo atual e eventos futuros, incluindo faturas, acordos e compromissos vencidos. |
+| Sugestões de consumo no déficit | A regra anterior subtraía alguns compromissos e dividia o saldo pelos dias restantes. O limite usa o menor saldo projetado em 12 meses menos margem configurável, com mínimo de zero. Uma diferença de conciliação em aberto também zera a margem disponível. |
+| Sugestões de aporte incompatíveis | O cálculo anterior ignorava despesas previstas. A versão atual suspende sugestões com déficit projetado, resultado mensal não positivo, pendência de conciliação ou modo recuperação ativo. |
+| Saúde contraditória | O score misturava disponibilidade de caixa, reservas e patrimônio. O painel exibe valores que explicam o risco, o primeiro déficit, a necessidade de caixa e a recuperação. |
+| Contagem imprecisa de dias sem gastos | A regra antiga contava apenas três categorias e podia presumir histórico sem lançamentos. A regra considera consumo real e compras de cartão a partir do período observado. |
+| Cobrança duplicada | A confirmação da fatura agora veta repetição, a divisão das parcelas preserva o total em centavos e o alerta de duplicidade distingue centavos e exclui movimentações internas. A importação recusa IDs e lançamentos repetidos. Duplicidades históricas são sinalizadas para revisão e preservadas. |
+| Saldo inicial e rendas internas | Saldo inicial fica na abertura. Resgates, aportes e transferências entram no caixa da conta e saem do cálculo consolidado de renda/consumo. Estornos explícitos reduzem a despesa. |
+| Acordos retidos na folha | Acordos marcados como já retidos no salário líquido continuam registrados, com parcelas e término, e ficam fora da projeção de saída bancária. Registros legados são preservados até classificação pelo titular. |
+| Gastos no cartão | Uma compra afeta o envelope pelo total na data da compra. Parcelas entram no caixa conforme o vencimento da fatura, e a baixa substitui a obrigação virtual pela saída realizada. A fatura fica fora dos envelopes de consumo. |
+| Realizado e previsto | Lançamento futuro ou explicitamente planejado fica fora do saldo atual. Previsões vencidas de saída entram no primeiro dia do cenário e mantêm a data de origem. Receitas vencidas que seguem pendentes precisam de nova data ou confirmação. |
+
+## Entregas por etapa
+
+| Etapa | Entrega, arquivos e validação |
+| --- | --- |
+| 1. Auditoria | Estrutura, persistência, pontos de dupla contagem e mudança de data documentados neste arquivo. |
+| 2. Correções | Motor `js/finance.js`, adaptação de `index.html` e testes `tests/finance.test.js`. Cenários de déficit, trimestre de faturas, saldo negativo e movimentação interna. |
+| 3. Backup e compatibilidade | `js/storage.js` preserva campos desconhecidos da base, chaves de origem e os dados sem migração de gravação. Backup JSON inclui o snapshot do usuário e restauração aditiva, com os conflitos mantendo a versão atual. |
+| 4. ChatGPT e conciliação | `js/operations.js`, `js/workspace.js` e `docs/chatgpt.md`. Contexto por seleção, revisão de operações, conflito, idempotência, backup anterior, histórico e desfazer. Conciliação parcial deixa diferença explícita. |
+| 5. Interface e painel | `index.html`, `v2.css` e `js/workspace.js`. Cinco abas, métricas principais, atalhos, privacidade local, temas, tabelas acessíveis e áreas seguras. |
+| 6. Caixa, ciclos e envelopes | Calendário e gráfico diário, linha zero, simulação de vencimento, titularidade, salários de dias configuráveis e mês de orçamento distinto da data bancária. Limites mensais, semanais e por ciclo com alertas configuráveis. |
+| 7. Cartões e projeção | A visão por cartão mantém as faturas e compras existentes. A consolidação mostra vencimentos, valores pendentes e limites seguros. Projeção de 12 meses, término de dívidas e simulador de compra com confirmação. |
+| 8. Reserva, viagens e casal | Patrimônio baseado nos registros, marcação de reserva, reserva-alvo, motivos de resgate, modo recuperação, viagens e vínculos a parcelas. Visões por titular e consolidadas, com transferências entre contas individuais e conjunta. |
+| 9. Relatórios e extras | Comparação planejamento/realizado, alertas determinísticos, marcação de compras por impulso e assinaturas, lista de desejos de 72 h, simulação de renda, metas por titular e importação CSV/OFX com classificação. |
+| 10. Revisão | `tests/emulator.cjs` e `emulator/` testam uso no caminho do GitHub Pages, dois contextos autenticados, controles de acesso, conciliação e importação. Comandos no README. |
+
+## Firebase e preservação
+
+As regras publicadas na produção não estão no repositório. Foram analisados os acessos realizados pelo cliente e testadas regras de isolamento por UID no Emulator Suite. A configuração em `emulator/database.rules.json` é exclusiva de testes. Antes da publicação, compare no console Firebase as regras atuais para `users/{uid}`, verifique que as operações da aplicação são privadas e mantenha autenticação Google e o projeto existentes. Nenhum teste, ajuste de regras ou alteração de faturamento foi realizado na produção.
+
+Backup e contexto têm usos diferentes. Backup é um arquivo privado para recuperação. Restauração adiciona registros ausentes e ignora conflitos após apresentar a contagem. Históricos restaurados preservam o registro de aplicação e a prevenção de repetição. Os comandos de desfazer dependem do histórico ativo e das versões vigentes dos registros. A revisão recusa o desfazer quando surgem alterações incompatíveis. Guarde arquivos de backup localmente.
+
+## Validação da atualização
+
+1. Inicie os emuladores e rode os testes do README. No emulador, use um usuário fictício.
+2. Cadastre saldo e despesa cujo vencimento antecede o salário. Confira saldo negativo, primeiro déficit, caixa livre zero e recuperação. Simule outra data e confirme somente depois de revisar.
+3. Cadastre acordo marcado como descontado na folha e um salário líquido. Vincule um recebimento do mês anterior a um ciclo e verifique que a data no extrato continua a mesma.
+4. Cadastre uma compra parcelada e confirme a baixa da fatura. Compare o orçamento de categoria e o fluxo de caixa.
+5. Informe saldo calculado de R$ 4.042,63 e saldo bancário de R$ 3.500,00. Explique uma parte e confira a pendência. Identifique o restante em nova conciliação e valide histórico e desfazer.
+6. Exporte contexto, gere um arquivo conforme a documentação e importe. Teste arquivo inválido, alteração concorrente, reaplicação e desfazer. Em Configurações, exporte e restaure um backup fictício.
+7. Revise temas, privacidade e navegação móvel. A emulação no Chromium cobre larguras de 320 a 1280 px. Valide Safari/iPhone e VoiceOver em dispositivo real antes de publicar.
+
+## Limitações e decisões
+
+- Foram preservados os dois saldos bancários do modo casal. A conta conjunta opcional tem saldo separado no mesmo UID. Contas adicionais além das três e colaboração entre UIDs independentes seguem como evolução do modelo. A categoria de titular Compartilhado mantém a divisão entre as duas contas legadas.
+- O histórico patrimonial deriva de lançamentos, saldos iniciais e movimentações registradas. A corretora não é consultada. A base não registra preços históricos ou variações de mercado; informações desse tipo exigem cadastro separado. O rendimento percentual existente continua sendo uma estimativa.
+- Envelopes representam tetos, e metas representam destinações planejadas. O motor de caixa inclui contas e compromissos lançados para evitar lançar automaticamente uma obrigação e seu pagamento duas vezes. Para reservar um valor com data certa, registre o compromisso previsto. Também vale para financiamentos sem vínculo de acordo ou parcelamento.
+- Datas estimadas por ciclo usam dia nominal limitado ao último dia do mês. O salário legado da parceira conserva a estimativa no quinto dia útil, contando segunda a sexta. Não há integração com feriados. Valores previstos dependem da qualidade das datas e das estimativas registradas.
+- A importação de extrato lê CSV de três colunas e OFX de transações. Para movimentações internas, use a conciliação com vínculo à conta ou investimento para manter a natureza do lançamento. Bancos com outros layouts podem adaptar o CSV gratuitamente.
+- As conciliações aceitam data da movimentação até o dia do saldo informado e deixam pendências explícitas. O saldo informado é o saldo atual da conta.
+- O teste automatizado confirma o funcionamento estático no caminho do GitHub Pages e autenticação com usuários fictícios. A publicação e a inspeção das regras publicadas dependem da revisão da titular.
