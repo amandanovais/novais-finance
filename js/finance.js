@@ -61,8 +61,19 @@
       }).filter(row => !openOnly || !row.paid);
     });
   }
-  function invoiceEntries(state) {
-    return (state.cards || []).flatMap(card => {
+  function invoiceEntries(state, cards = state.cards || []) {
+    const linkedOutflows = new Map();
+    const keyFor = (cardId, invoiceKey, owner) => JSON.stringify([String(cardId), invoiceKey, owner]);
+    for (const row of state.transactions || []) {
+      if (!row.invoiceRef || !validDate(row.date) || row.amount >= 0) continue;
+      const parts = split(-cents(row.amount), row.owner, row.splitMe);
+      if (row.owner === 'joint') parts.joint = -cents(row.amount);
+      for (const [owner, amount] of Object.entries(parts)) {
+        const key = keyFor(row.invoiceRef.cardId, row.invoiceRef.invoiceKey, owner);
+        linkedOutflows.set(key, (linkedOutflows.get(key) || 0) + amount);
+      }
+    }
+    return cards.flatMap(card => {
       const invoices = new Map();
       for (const entry of cardInstallments(state, card, true)) {
         const key = entry.invoiceKey;
@@ -72,12 +83,15 @@
         invoices.get(key).partner += parts.partner;
         if (entry.owner === 'joint') invoices.get(key).joint += entry.amountCents;
       }
-      return [...invoices.entries()].flatMap(([key, value]) => ['me', 'partner', 'joint'].filter(owner => value[owner] > 0)
-        .map(owner => ({
+      return [...invoices.entries()].flatMap(([key, value]) => ['me', 'partner', 'joint'].flatMap(owner => {
+        const outstanding = value[owner] - (linkedOutflows.get(keyFor(card.id, key, owner)) || 0);
+        if (outstanding <= 0) return [];
+        return [{
           id: ['vf', card.id, key, owner].join('_'), desc: 'Fatura ' + card.name + ' (' + key + ')',
-          date: value.date, amount: -value[owner] / 100, category: 'fatura', kind: 'invoice',
+          date: value.date, amount: -outstanding / 100, category: 'fatura', kind: 'invoice',
           owner, confirmed: false, isVirtual: true, cardId: card.id, invoiceKey: key
-        })));
+        }];
+      }));
     });
   }
   function agreements(state, includePayroll = false) {
@@ -152,6 +166,17 @@
     }
     return rows;
   }
+  function cashWindow({ current, today, entries }, through) {
+    let end = current, lowest = current, lowestDate = today, outflow = 0, inflow = 0;
+    for (const row of entries) {
+      if (row.date > through) break;
+      end = row.balance;
+      if (end < lowest) { lowest = end; lowestDate = row.date; }
+      if (row.amountCents < 0) outflow -= row.amountCents;
+      else inflow += row.amountCents;
+    }
+    return { through, end, lowest, lowestDate, outflow, inflow, needed: Math.max(0, -lowest) };
+  }
   function ledger(state, today, until, { scope = 'me', moves = {}, extra = [], estimates = true } = {}) {
     const recorded = [...(state.transactions || []), ...extra].filter(row => validDate(row.date)).sort(compare);
     const actual = recorded.filter(row => realized(row, today));
@@ -174,23 +199,20 @@
       .map(row => ({ ...row, originalDate: row.date, date: moves[row.id] || state.v2?.dueOverrides?.[row.id] || row.date,
         amountCents: unit(row, scope) }))
       .filter(row => row.amountCents && row.date <= until && (row.date >= today || row.amountCents < 0))
-      .map(row => ({ ...row, date: row.date < today ? today : row.date }))
+      .map(row => ({ ...row, scheduledDate: row.date, date: row.date < today ? today : row.date }))
       .sort((a, b) => a.date.localeCompare(b.date) ||
         Number(b.amountCents > 0) - Number(a.amountCents > 0) || compare(a, b));
     const entries = future.map(row => ({ ...row, balance: balance += row.amountCents }));
-    const lowest = entries.reduce((minimum,row) => Math.min(minimum,row.balance),current);
+    const window = cashWindow({ current, today, entries }, until);
     const firstDeficit = current < 0 ? { date: today, balance: current } : entries.find(row => row.balance < 0);
     const lastDeficit = entries.findLastIndex(row => row.balance < 0);
     const recovery = firstDeficit && entries[lastDeficit + 1]?.balance >= 0 ? entries[lastDeficit + 1] : null;
-    const nextIncome = entries.find(row => row.amountCents > 0 && !internal(row) && kind(row) !== 'refund' &&
-      (row.cycleId || row.category === 'salario')) || entries.find(row => row.amountCents > 0 && !internal(row) && kind(row) !== 'refund');
-    const committed = -entries.filter(row => row.amountCents < 0 && (!nextIncome || row.date <= nextIncome.date))
-      .reduce((total, row) => total + row.amountCents, 0);
+    const nextIncome = entries.find(row => row.amountCents > 0 && !internal(row) && kind(row) !== 'refund');
     const margin = Math.max(0, Number(state.v2?.marginCents) || 0);
     const pendingBalance = (state.v2?.reconciliations || []).some(row => !row.superseded && row.remainingCents &&
       (row.owner === scope || scope === 'combined'));
-    return { current, running, actual, entries, lowest, firstDeficit, recovery, nextIncome, committed,
-      needed: Math.max(0, -lowest), safe: pendingBalance ? 0 : Math.max(0, lowest - margin), end: balance, margin, scope };
+    return { ...window, current, today, running, actual, entries, firstDeficit, recovery, nextIncome,
+      safe: pendingBalance ? 0 : Math.max(0, window.lowest - margin), margin, scope };
   }
   function monthly(state, month, today, scope = 'me') {
     const totals = { income: 0, expense: 0, expected: 0, plannedExpense: 0 };
@@ -253,5 +275,5 @@
   }
   return { cents, brl, validDate, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
     cardInstallments, invoiceEntries, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
-    monthly, categorySpend, noSpendDays, investmentAmount, wealthHistory, months };
+    cashWindow, monthly, categorySpend, noSpendDays, investmentAmount, wealthHistory, months };
 });

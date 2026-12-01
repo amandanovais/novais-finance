@@ -1,7 +1,7 @@
 /* Execute com os emuladores demo-novais ligados. Endereços de produção são bloqueados. */
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { readFile } = require('node:fs/promises');
+const { mkdir, readFile } = require('node:fs/promises');
 const { resolve, extname } = require('node:path');
 const { chromium } = require('playwright');
 const { randomUUID } = require('node:crypto');
@@ -153,6 +153,65 @@ async function main() {
       assert.ok(layout.scroll<=layout.width+1,JSON.stringify(layout));
     }
 
+    // A projeção futura pode cair muito depois de um fechamento mensal positivo.
+    await Promise.all([a,b].map(page=>page.clock.setFixedTime(new Date(2026,11,4,12))));
+    await b.evaluate(async()=>{
+      const item = (id,desc,date,amount,status='planned',category='outros') =>
+        ({id,desc,date,amount,status,category,confirmed:status==='realized',owner:'me'});
+      const rows = [
+        item('realIncome','Recebimento registrado','2026-12-01',3500,'realized','salario'),
+        item('realExpense','Contas pagas','2026-12-02',-3500,'realized'),
+        item('housing','Moradia','2026-12-08',-1800,'planned','casa'),
+        item('card','Fatura do cartão','2026-12-10',-4442.63,'planned','fatura'),
+        item('income','Próximo recebimento','2026-12-15',3862.60,'planned','salario'),
+        item('commitment','Compromisso do mês','2026-12-15',-4869.65),
+        item('extraIncome','Recebimento adicional','2026-12-26',3667.95),
+        item('futureExpense','Reforma planejada','2027-03-18',-30080.70)
+      ];
+      await firebase.database().ref(dbPath).update({
+        initialBalance:4042.63, transactions:Object.fromEntries(rows.map(row=>[row.id,row])),
+        investments:{ reserve:{ id:'reserve',name:'Reserva',type:'reserva',isReserve:true,startDate:'2026-08-02',amount:5500 } },
+        v2:{version:1,marginCents:30000}
+      });
+    });
+    await Promise.all([a,b].map(page=>page.waitForFunction(()=>S.transactions.some(row=>row.id==='futureExpense'))));
+    await b.getByRole('button',{name:'Início',exact:true}).click();
+    const near = b.locator('.home-near');
+    const month = b.locator('.home-month');
+    const long = b.locator('.home-outlook');
+    assert.match(await near.innerText(),/11\.112,28/);
+    assert.match(await near.innerText(),/3\.207,05/);
+    assert.doesNotMatch(await near.innerText(),/29\.619,80/);
+    assert.match(await month.innerText(),/460,90/);
+    assert.match(await month.innerText(),/-R\$\s3\.207,05/);
+    assert.match(await long.innerText(),/-R\$\s29\.619,80/);
+    assert.match(await long.innerText(),/18\/03\/2027/);
+
+    await a.setViewportSize({width:390,height:900});
+    await a.getByRole('button',{name:'Mostrar valores'}).click();
+    await a.getByRole('button',{name:'Início',exact:true}).click();
+    assert.match(await a.locator('.home-near').innerText(),/3\.207,05/);
+    await long.getByRole('button',{name:'Ver mês do menor saldo'}).click();
+    assert.equal(await b.locator('#v2CashMonth').inputValue(),'2027-03');
+    await b.getByRole('button',{name:'Início',exact:true}).click();
+    const colors = await b.evaluate(()=>{
+      const theme = getComputedStyle(document.body);
+      return ['--bg','--green','--purple','--red','--yellow'].map(name => theme.getPropertyValue(name).trim());
+    });
+    assert.deepEqual(colors,['#10091b','#40f38a','#a776ff','#ff738e','#ffd568']);
+    await b.setViewportSize({width:1440,height:1180});
+    if (process.env.NOVAIS_CAPTURE_DIR) {
+      const dir=process.env.NOVAIS_CAPTURE_DIR;
+      await mkdir(dir,{recursive:true});
+      await Promise.all([a,b].map(page=>page.evaluate(async()=>{ hideToast(); await document.fonts.ready; })));
+      await b.screenshot({path:resolve(dir,'novais-inicio-desktop.png'),animations:'disabled'});
+      await a.screenshot({path:resolve(dir,'novais-inicio-celular.png'),animations:'disabled'});
+      await a.locator('.home-month').evaluate(card=>window.scrollTo(0,card.offsetTop-76));
+      await a.screenshot({path:resolve(dir,'novais-projecoes-celular.png'),animations:'disabled'});
+      await b.getByRole('button',{name:'Alternar tema'}).click();
+      await b.screenshot({path:resolve(dir,'novais-inicio-tema-claro.png'),animations:'disabled'});
+    }
+
     const unauth = await fetch('http://127.0.0.1:9000/users/'+uid+'.json?ns=demo-novais-default-rtdb');
     assert.equal(unauth.status,401);
     const other = await emulate({});
@@ -161,7 +220,7 @@ async function main() {
     assert.equal(rejected,true);
     assert.deepEqual(errors,[]);
     assert.deepEqual(external,[]);
-    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação e responsividade verificados.');
+    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa e responsividade verificados.');
   } finally {
     await browser?.close();
     server.close();

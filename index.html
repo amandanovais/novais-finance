@@ -688,7 +688,10 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     <div class="sync-dot" id="syncDot"></div>
     <button class="top-btn" id="privacyBtn" type="button" onclick="V2.togglePrivacy()" aria-pressed="false" aria-label="Ocultar valores">Ocultar valores</button>
     <button class="top-btn" id="themeBtn" type="button" onclick="toggleTheme()" aria-label="Alternar tema">🌙</button>
-    <button type="button" class="top-btn" onclick="doLogout()" aria-label="Sair da conta"><img class="user-avatar" id="userAvatar" alt=""></button>
+    <button type="button" class="top-btn" onclick="doLogout()" aria-label="Sair da conta">
+      <svg class="avatar-fallback" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg>
+      <img class="user-avatar" id="userAvatar" alt="">
+    </button>
   </div>
 </div>
 
@@ -727,7 +730,6 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   <div id="recDetectContainer"></div>
 
   <!-- Saúde financeira -->
-  <div id="healthContainer"></div>
 
   <!-- Simulador de impacto -->
   <div class="section-title" id="impactTitle" style="display:none">⚡ Impacto de um gasto hoje</div>
@@ -1994,7 +1996,7 @@ function getCardInvoice(cardId, invoiceKey) {
   const card = S.cards.find(c=>c.id===cardId);
   if (!card) return null;
   const installments = getCardOpenInstallments(cardId).filter(i=>i.invoiceKey===invoiceKey);
-  const total   = installments.reduce((s,i)=>s+i.amountCents,0)/100;
+  const total = getInvoiceSplit(cardId, invoiceKey).total;
   const dueDate = installments[0]?.dueDate||null;
   const isPaid  = S.cardInvoicesPaid.some(ip=>ip.cardId===cardId&&ip.invoiceKey===invoiceKey);
   return {invoiceKey,total,dueDate,installments,isPaid,card};
@@ -2015,13 +2017,13 @@ function getCardInvoiceKeys(cardId) {
 }
 
 function getInvoiceSplit(cardId, invoiceKey) {
-  const installments = getCardOpenInstallments(cardId).filter(i=>i.invoiceKey===invoiceKey);
-  let me=0, partner=0, joint=0;
-  installments.forEach(i => {
-    const parts = F.split(i.amountCents,i.owner,i.splitMe);
-    me+=parts.me; partner+=parts.partner;
-  });
-  return {me:me/100,partner:partner/100,total:(me+partner)/100};
+  const parts = { me: 0, partner: 0, joint: 0 };
+  const card = S.cards.find(c => c.id === cardId);
+  for (const row of F.invoiceEntries(S, card ? [card] : [])) {
+    if (row.cardId === cardId && row.invoiceKey === invoiceKey) parts[row.owner] -= F.cents(row.amount);
+  }
+  return { me: parts.me / 100, partner: parts.partner / 100, joint: parts.joint / 100,
+    total: (parts.me + parts.partner + parts.joint) / 100 };
 }
 
 // Faturas virtuais (ainda não pagas, aparecem na lista de transações)
@@ -2459,11 +2461,6 @@ function projBal(y,m) {
   if (end >= td()) return cashForecast(end).end / 100;
   return (F.startBalance(S, 'me') + allSorted()
     .filter(t => F.realized(t, end)).reduce((sum, t) => sum + F.unit(t, 'me'), 0)) / 100;
-}
-
-function findNegDate() {
-  const warning = cashForecast().firstDeficit;
-  return warning ? { date: warning.date, bal: warning.balance / 100 } : null;
 }
 
 // Alerta de dias sem receita
@@ -3304,8 +3301,6 @@ function renderHome() {
   // ── 1. ALERTAS CRÍTICOS ─────────────────────────────────────
   const aBox = document.getElementById('alertsContainer');
   aBox.innerHTML = '';
-  const neg = findNegDate();
-  if (neg)  aBox.innerHTML += `<div class="alert-card danger">⚠️ <div><strong>Saldo negativo previsto</strong><br>Em ${dateLabel(neg.date)}: ${fmt(neg.bal)}</div></div>`;
   if (bal<0) aBox.innerHTML += `<div class="alert-card danger">🔴 <div><strong>Saldo negativo agora</strong><br>Você está devendo ${fmt(bal)}</div></div>`;
 
   // ── 2. SEM RECEITA ──────────────────────────────────────────
@@ -3426,13 +3421,6 @@ if(safeEl){
     recBox.innerHTML = `<div class="rec-detect-card">
       <div class="rec-detect-title">🔁 RECORRÊNCIAS DETECTADAS</div>${items}</div>`;
   } else { recBox.innerHTML=''; }
-
-  // ── 7. SAÚDE FINANCEIRA ─────────────────────────────────────
-  const risk = cashForecast();
-  setEl('healthContainer', `<div class="health-card"><div class="health-title">Risco de caixa</div>
-    <strong>${risk.firstDeficit ? 'Déficit projetado' : risk.safe ? 'Margem disponível' : 'Sem margem para novos gastos'}</strong>
-    <p>Menor saldo projetado: ${fmt(risk.lowest / 100)}. Margem de segurança: ${fmt(risk.margin / 100)}.</p>
-    <p>Disponível = menor saldo menos a margem, com mínimo de zero.</p></div>`);
 
   // ── 8. SUGESTÕES DE CORTE ───────────────────────────────────
   const cutBox = document.getElementById('cutSuggestContainer');
@@ -4172,7 +4160,7 @@ function deletePurchaseFromModal(){
 
 // ── Pay invoice ────────────────────────────────────────────────
 function openPayInvoice(cardId,invoiceKey){
-  const inv=getCardInvoice(cardId,invoiceKey);if(!inv)return;
+  const inv=getCardInvoice(cardId,invoiceKey);if(!inv || inv.total<=0)return;
   payInvoiceData={cardId,invoiceKey,inv};
   const split=getInvoiceSplit(cardId,invoiceKey);
   const [y,m]=invoiceKey.split('-').map(Number);
@@ -4219,7 +4207,7 @@ function confirmPayInvoice(){
   const paidDate=document.getElementById('payDate').value;
   if(!paidDate){alert('Informe a data!');return;}
   const split=getInvoiceSplit(cardId,invoiceKey);
-  if (S.cardInvoicesPaid.some(row => row.cardId === cardId && row.invoiceKey === invoiceKey)) {
+  if (split.total <= 0 || S.cardInvoicesPaid.some(row => row.cardId === cardId && row.invoiceKey === invoiceKey)) {
     closeModal('payInvoiceModal'); return;
   }
   if (!F.validDate(paidDate) || paidDate > td()) { showToast('Informe uma data de pagamento até hoje.'); return; }

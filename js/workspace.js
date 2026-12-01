@@ -67,42 +67,102 @@ window.V2 = (() => {
   function dashboard() {
     const today = td();
     const cash = cashForecast();
+    const month = F.cashWindow(cash, F.monthEnd(today));
+    const next = cash.nextIncome;
+    const short = F.cashWindow(cash, next?.date || month.through);
     const stats = F.monthly(S, today.slice(0,7), today);
-    const month = cashForecast(F.monthEnd(today));
-    const pending = (p().reconciliations || []).find(row => !row.superseded && row.remainingCents && row.owner === 'me');
+    const pending = (p().reconciliations || []).some(row => !row.superseded && row.remainingCents && row.owner === 'me');
     const [monday, sunday] = rangeFor('weekly', today);
-    const weeklyUsed = categories().reduce((sum, [id]) => sum + F.categorySpend(S, id, monday, sunday, today), 0);
-    const safe = pending ? 0 : cash.safe;
-    const weekly = p().weeklyCapCents ? Math.max(0, Math.min(safe, p().weeklyCapCents - weeklyUsed)) : safe;
-    const liabilities = -cash.entries.filter(row => ['invoice','agreement'].includes(F.kind(row)) && row.date <= F.monthEnd(today))
+    const used = categories().reduce((sum, [id]) => sum + F.categorySpend(S, id, monday, sunday, today), 0);
+    const weekly = p().weeklyCapCents ? Math.max(0, Math.min(cash.safe, p().weeklyCapCents - used)) : cash.safe;
+    const monthEntries = cash.entries.filter(row => row.date <= month.through);
+    const liabilities = -monthEntries.filter(row => ['invoice','agreement'].includes(F.kind(row)))
       .reduce((sum,row) => sum + row.amountCents,0);
-    const income = stats.income + month.entries.filter(row => row.amountCents > 0 && !F.internal(row))
+    const income = stats.income + monthEntries.filter(row => row.amountCents > 0 && !F.internal(row) && F.kind(row) !== 'refund')
       .reduce((sum,row) => sum + row.amountCents,0);
-    const upcoming = cash.entries.filter(row => row.amountCents < 0).slice(0,5);
-    const reserve = S.investments.filter(row => row.isReserve || row.type === 'reserva' || row.type === 'emergencia')
-      .reduce((sum,row) => sum + F.cents(getInvestmentCurrentAmount(row)),0);
-    const legalResult = stats.income + stats.expense;
-    const wealth=F.wealthHistory(S,today);
-    set('v2Dashboard', '<header class="workspace-heading"><h1>Minha visão financeira</h1><p>' +
-      text(new Date().toLocaleDateString('pt-BR',{ weekday:'long', day:'numeric', month:'long' })) + '</p></header>' +
-      '<article class="workspace-card"><h2>Dinheiro em conta</h2>' + metric([
-        ['Saldo bancário registrado',money(cash.current)], ['Livre para gastar', money(safe)],
-        ['Comprometido até o próximo recebimento',money(cash.committed)], ['Falta para cobrir compromissos',money(cash.needed)],
-        ['Próximo recebimento', cash.nextIncome ? money(cash.nextIncome.amountCents) + ' · ' + dateFmt(cash.nextIncome.date) + (cash.nextIncome.estimated ? ' (estimado)' : ' (previsto)') : 'Nenhum previsto'],
-        ['Orçamento semanal disponível', money(weekly)]
-      ]) + '<div class="workspace-actions">'+(p().shortcuts||['Reconcile','Plan']).filter(key=>Object.hasOwn(shortcuts,key)).map(key=>button(shortcuts[key],'shortcut',key)).join('')+'</div>' +
-      (cash.firstDeficit ? '<p class="workspace-danger"><strong>Déficit projetado</strong> a partir de ' + text(dateFmt(cash.firstDeficit.date)) +
-        '. Revise as contas antes de assumir novos gastos.</p>' : '') +
-      (pending ? '<p class="workspace-danger">Conciliação em aberto. Confira a diferença antes de gastar.</p>' : '') + '</article>' +
-      '<article class="workspace-card"><h2>Resumo do mês</h2>' + metric([
-        ['Receitas realizadas',money(stats.income)], ['Saídas realizadas',money(-stats.expense)],
-        ['Resultado do mês',money(legalResult)], ['Saldo final projetado',money(month.end)],
-        ['Renda do mês comprometida com dívida a vencer', income > 0 ? percent(liabilities / income) : 'Sem renda registrada'],
-        ['Investimentos registrados',fmt(getTotalInvested())], ['Reserva identificada',money(reserve)]
-      ]) + '</article><article class="workspace-card"><h2>Próximas contas</h2>' +
-      list(upcoming.map(row => '<strong>' + text(row.desc) + '</strong> · ' + text(money(-row.amountCents)) + ' · ' + text(dateFmt(row.date)))) + '</article>' +
-      '<article class="workspace-card"><h2>Evolução patrimonial registrada</h2><div class="workspace-table">' +
-      table(['Mês','Saldo do banco','Investimentos','Patrimônio bruto'],wealth.map(row=>[row.month,money(row.bank),money(row.invested),money(row.gross)]),'Histórico de valores registrados') + '</div></article>');
+    const upcoming = cash.entries.filter(row => row.amountCents < 0).slice(0,4);
+    const { reserve, invested } = reserveState();
+    const wealth = F.wealthHistory(S,today);
+    const shortTitle = next ? 'Até o próximo recebimento' : 'Até o fim do mês';
+    const monthName = MO[Number(today.slice(5,7)) - 1];
+    const exactDate = date => date.split('-').reverse().join('/');
+    const dateLine = (date, note = '') => '<small>' + text(exactDate(date) + note) + '</small>';
+    const status = short.needed ? 'home-risk-value' : '';
+    const focus = (label, cents, color, detail = '') =>
+      '<div><dt>' + text(label) + '</dt><dd class="' + color + '">' + text(money(cents)) + '</dd>' + detail + '</div>';
+    const options = (p().shortcuts || ['Reconcile','Plan']).filter(key=>Object.hasOwn(shortcuts,key))
+      .map(key=>button(shortcuts[key],'shortcut',key)).join('');
+
+    set('v2Dashboard', `
+      <header class="workspace-heading home-heading">
+        <p>${text(new Date().toLocaleDateString('pt-BR',{ weekday:'long', day:'numeric', month:'long' }))}</p>
+        <h1>Minha visão financeira</h1>
+      </header>
+      <div class="home-grid">
+        <article class="workspace-card home-card home-cash">
+          <h2>Dinheiro em conta</h2>
+          <dl class="home-key-figures">
+            ${focus('Saldo bancário registrado', cash.current, cash.current < 0 ? 'home-risk-value' : '')}
+            ${focus('Livre para gastar', cash.safe, cash.safe > 0 ? 'home-positive' : '')}
+          </dl>
+          <div class="workspace-actions">${options}</div>
+          ${pending ? '<p class="home-note home-warning">Conciliação em aberto. Confira a diferença antes de gastar.</p>' : ''}
+          <div class="home-near">
+            <h3>${shortTitle}</h3>
+            <p class="home-period">Até ${exactDate(short.through)}, inclusive</p>
+            <dl class="home-inline-metrics">
+              ${next ? focus('Próximo recebimento', next.amountCents, 'home-positive', dateLine(next.date, next.estimated ? ' · estimado' : ' · previsto')) :
+                '<div><dt>Próximo recebimento</dt><dd class="home-unavailable">Sem previsão cadastrada</dd></div>'}
+              ${focus('Saídas previstas no período', short.outflow, '')}
+              ${focus('Falta em caixa no período', short.needed, status, short.needed ? dateLine(short.lowestDate, ' · ponto mais baixo') : '')}
+            </dl>
+            <p class="home-note">Orçamento semanal disponível <strong>${text(money(weekly))}</strong></p>
+          </div>
+        </article>
+        <article class="workspace-card home-card home-month">
+          <h2>Fechamento de ${text(monthName.toLowerCase())}</h2>
+          <dl class="home-key-figures">
+            ${focus('Saldo final projetado', month.end, month.end < 0 ? 'home-risk-value' : 'home-positive', dateLine(month.through))}
+            ${focus('Menor saldo previsto no mês', month.lowest, month.lowest < 0 ? 'home-risk-value' : '', dateLine(month.lowestDate))}
+          </dl>
+          ${metric([
+            ['Receitas realizadas',money(stats.income)], ['Saídas realizadas',money(-stats.expense)],
+            ['Resultado realizado',money(stats.income + stats.expense)],
+            ['Renda comprometida com dívida a vencer', income > 0 ? percent(liabilities / income) : 'Sem renda registrada']
+          ])}
+          ${month.lowest < 0 && month.end >= 0 ? '<p class="home-note home-warning">O mês pode fechar no positivo mesmo passando por um déficit antes do último dia.</p>' : ''}
+        </article>
+        <article class="workspace-card home-card home-outlook">
+          <h2>Projeção de caixa em 12 meses</h2>
+          <p class="home-period">${exactDate(today)} a ${exactDate(cash.through)}</p>
+          <dl class="home-key-figures">
+            ${focus('Menor saldo previsto em 12 meses', cash.lowest, cash.lowest < 0 ? 'home-risk-value' : '', dateLine(cash.lowestDate))}
+            ${focus('Falta para evitar o pior déficit', cash.needed, cash.needed ? 'home-risk-value' : '')}
+          </dl>
+          ${cash.firstDeficit ? '<p class="home-note home-warning">Primeiro saldo negativo em <strong>' + exactDate(cash.firstDeficit.date) + '</strong></p>' : ''}
+          ${cash.needed ? button('Ver mês do menor saldo', 'forecastMonth', cash.lowestDate.slice(0,7)) : ''}
+          <details class="home-math">
+            <summary>Como calculamos esses valores</summary>
+            <ul>
+              <li>Partimos do saldo bancário registrado e somamos as entradas e descontamos as saídas por data. No mesmo dia, as entradas previstas entram antes das saídas. Saídas vencidas em aberto entram no dia de hoje.</li>
+              <li>A falta em caixa é o valor necessário para trazer a zero o menor saldo do período indicado. O saldo final do mês é o saldo após as movimentações até o último dia desse mês.</li>
+              <li>Os 12 meses de calendário incluem o mês atual. Os valores dependem das receitas e despesas cadastradas, incluindo estimativas. O valor livre usa o menor saldo de 12 meses menos a margem de ${text(money(cash.margin))}, com mínimo de zero.</li>
+            </ul>
+          </details>
+        </article>
+        <article class="workspace-card home-card home-upcoming">
+          <h2>Próximas saídas</h2>
+          ${list(upcoming.map(row => '<div class="home-due-row"><span><strong>' + text(row.desc) +
+            '</strong><small>' + text(exactDate(row.scheduledDate) + (row.scheduledDate < today ? ' · vencido' : '')) +
+            '</small></span><strong>' + text(money(-row.amountCents)) + '</strong></div>'))}
+        </article>
+        <article class="workspace-card home-card home-assets">
+          <h2>Evolução patrimonial registrada</h2>
+          ${metric([['Investimentos registrados',money(invested)],['Reserva identificada',money(reserve)]])}
+          <div class="workspace-table">${table(['Mês','Saldo do banco','Investimentos','Patrimônio bruto'],
+            wealth.map(row=>[row.month,money(row.bank),money(row.invested),money(row.gross)]),'Histórico de valores registrados')}</div>
+        </article>
+      </div>`);
   }
 
   function percent(value) {
@@ -132,8 +192,9 @@ window.V2 = (() => {
       (row.date === far.firstDeficit.date || row.balance < 0)).slice(0,5) : [];
     set('v2CashSummary', metric([
       ['Saldo inicial do mês',money(opening)], ['Saldo no fim do mês',money(running)],
-      ['Primeiro déficit no horizonte',dateFmt(far.firstDeficit?.date)], ['Valor para evitar déficit',money(far.needed)],
-      ['Recuperação prevista',far.firstDeficit ? dateFmt(far.recovery?.date) : 'Sem déficit']
+      ['Primeiro déficit em 12 meses',dateFmt(far.firstDeficit?.date)], ['Falta no pior ponto em 12 meses',money(far.needed)],
+      ['Data do menor saldo em 12 meses',dateFmt(far.lowestDate)],
+      ['Recuperação prevista em 12 meses',far.firstDeficit ? dateFmt(far.recovery?.date) : 'Sem déficit']
     ]) + (responsible.length ? '<p>Contas ligadas ao déficit: ' + text(responsible.map(row => row.desc).join(', ')) + '.</p>' : '') +
       (move ? '<p>Simulação: ' + text(move.label) + ' → ' + text(dateFmt(move.date)) + '.</p>' : ''));
     set('v2Daily', table(['Data','Entradas','Saídas','Saldo ao fechar'], daily.map(row =>
@@ -166,13 +227,16 @@ window.V2 = (() => {
     if (signature === chartSignature) return;
     chartSignature = signature;
     if (chart) chart.destroy();
-    const axis = getComputedStyle(document.body).getPropertyValue('--text3').trim();
+    const style = getComputedStyle(document.body);
+    const axis = style.getPropertyValue('--text3').trim();
+    const purple = style.getPropertyValue('--purple2').trim();
+    const red = style.getPropertyValue('--red').trim();
     chart = new Chart(byId('v2CashChart'), {
       type:'line',
       data:{ labels:daily.map(row => row.date.slice(-2)), datasets:[
-        { label:'Saldo ao fechar', data:daily.map(row => row.running), borderColor:'#8b6fff',
-          backgroundColor:'#8b6fff', pointRadius:2, pointHoverRadius:6, tension:.2,
-          segment:{ borderColor:ctx => ctx.p0.parsed.y < 0 || ctx.p1.parsed.y < 0 ? '#e55c76' : '#8b6fff' } },
+        { label:'Saldo ao fechar', data:daily.map(row => row.running), borderColor:purple,
+          backgroundColor:purple, pointRadius:2, pointHoverRadius:6, tension:.2,
+          segment:{ borderColor:ctx => ctx.p0.parsed.y < 0 || ctx.p1.parsed.y < 0 ? red : purple } },
         { label:'Referência zero', data:daily.map(() => 0), borderColor:axis, borderDash:[6,6], pointRadius:0 }
       ] },
       options:{ responsive:true, maintainAspectRatio:false, interaction:{ mode:'index', intersect:false },
@@ -338,7 +402,8 @@ window.V2 = (() => {
       return F.categorySpend(S,row.category,begin,end,today)>=row.amountCents;
     }).map(row=>getCat(row.category).name);
     const signals = [];
-    if (cash.firstDeficit) signals.push('Risco de caixa: falta ' + money(cash.needed) + ' a partir de ' + dateFmt(cash.firstDeficit.date) + '. Adie gastos não essenciais ou revise vencimentos.');
+    if (cash.firstDeficit) signals.push('Primeiro déficit previsto em ' + dateFmt(cash.firstDeficit.date) +
+      '. No pior ponto dos 12 meses, em ' + dateFmt(cash.lowestDate) + ', faltam ' + money(cash.needed) + '.');
     if (reserves.withdrawals.length > 1) signals.push('Resgates no mês: ' + reserves.withdrawals.length + '. Revise despesas que exigiram uso da reserva.');
     if (envelopesExceeded.length) signals.push('Categorias no limite: ' + envelopesExceeded.join(', ') + '.');
     const impulse=S.transactions.filter(row=>row.impulsive&&F.realized(row,today)&&row.date>=first&&row.amount<0);
@@ -676,6 +741,11 @@ window.V2 = (() => {
   const actions = {
     undo:undoAction,
     shortcut:id=>{ if (Object.hasOwn(shortcuts,id)) goPage(id); },
+    forecastMonth:month=>{
+      byId('v2CashMonth').value = month;
+      panel('Cash');
+      goPage('Plan');
+    },
     removeRecon:index=>{ reconItems.splice(Number(index),1); renderReconcile(); },
     cycle:id=>{
       const form=byId('v2CycleForm');

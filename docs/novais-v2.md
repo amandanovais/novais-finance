@@ -20,6 +20,18 @@ O estado legado é mantido em reais. A camada de cálculo converte na entrada e 
 | Gastos no cartão | Uma compra afeta o envelope pelo total na data da compra. Parcelas entram no caixa conforme o vencimento da fatura, e a baixa substitui a obrigação virtual pela saída realizada. A fatura fica fora dos envelopes de consumo. |
 | Realizado e previsto | Lançamento futuro ou explicitamente planejado fica fora do saldo atual. Previsões vencidas de saída entram no primeiro dia do cenário e mantêm a data de origem. Receitas vencidas que seguem pendentes precisam de nova data ou confirmação. |
 
+### Horizontes de caixa na tela inicial
+
+Todos os recortes partem do mesmo saldo bancário e da mesma sequência de lançamentos. Cada saldo projetado é o saldo anterior mais o valor da movimentação. Em uma mesma data, as entradas previstas precedem as saídas. Saídas vencidas ainda em aberto entram no dia de hoje. Receitas vencidas pendentes precisam de nova data ou confirmação.
+
+| Métrica | Período e cálculo |
+| --- | --- |
+| Falta em caixa no período | De hoje à data do primeiro recebimento externo previsto, incluindo o dia. Quando falta uma previsão de recebimento, o limite é o fim do mês. O valor é zero ou o oposto do menor saldo, se negativo. |
+| Saldo final projetado do mês | Saldo após a última movimentação até o fim do mês atual. O painel também mostra o menor saldo deste mês e sua data. |
+| Menor saldo e falta no pior déficit | De hoje ao último dia do 12º mês de calendário, incluindo o atual. A falta para evitar o pior déficit é o oposto do menor saldo quando ele fica negativo. O painel mostra a data do pior ponto e a do primeiro déficit. |
+
+As projeções incluem entradas previstas e estimadas, despesas cadastradas, faturas, acordos e compromissos de viagem. Uma saída já vinculada por cartão, mês da fatura e titular reduz só a parte virtual correspondente, inclusive quando a marca antiga de baixa estiver ausente. Lançamentos avulsos sem vínculo não são deduplicados por descrição ou valor, pois podem representar despesas diferentes.
+
 ## Entregas por etapa
 
 | Etapa | Entrega, arquivos e validação |
