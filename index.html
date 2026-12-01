@@ -846,6 +846,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
      FECHAMENTO MENSAL
 ════════════════════════════════════════ -->
 <div class="page" id="pageClosing">
+  <div id="v2ClosingSummary" class="workspace-page"></div>
   <div class="tx-header">
     <div class="month-nav">
       <button class="month-btn" onclick="changeMonth(-1)">‹</button>
@@ -1144,6 +1145,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     <button onclick="goPage('Analytics')">Relatórios</button><button onclick="goPage('Signals')">Alertas e assinaturas</button>
     <button onclick="goPage('Settings')">Configurações e backup</button><button onclick="goPage('Statements')">Importar extrato CSV ou OFX</button>
   </div>
+  <article class="workspace-card workspace-shortcuts"><h2>Atalhos do Início</h2><form id="v2Shortcuts"><div id="v2ShortcutOptions" class="workspace-fields"></div><button type="submit">Salvar atalhos</button></form></article>
 </section>
 <section class="page workspace-page" id="pageAssistant" aria-labelledby="assistantTitle">
   <header class="workspace-heading"><h1 id="assistantTitle">ChatGPT — Meu assistente financeiro</h1><p>Escolha o contexto, baixe o arquivo e anexe-o a uma conversa no ChatGPT. Revise as operações sugeridas aqui antes de aplicá-las.</p></header>
@@ -1274,6 +1276,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   </div>
 </div>
   <div class="form-group"><label class="form-label">Notas (opcional)</label><textarea class="form-input" id="fNotes" placeholder="Observação..."></textarea></div>
+  <label><input type="checkbox" id="fImpulse"> Compra por impulso</label>
   <button class="btn-primary" onclick="saveTx()">Adicionar</button>
 </div></div>
 
@@ -1324,6 +1327,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   </div>
 </div>
   <div class="form-group"><label class="form-label">Notas</label><textarea class="form-input" id="eNotes"></textarea></div>
+  <label><input type="checkbox" id="eImpulse"> Compra por impulso</label>
   <button class="btn-primary" onclick="saveEdit()">💾 Salvar alterações</button>
   <button class="btn-danger" onclick="deleteFromEdit()">🗑️ Mover para lixeira</button>
 </div></div>
@@ -1434,6 +1438,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   </div>
   <div class="form-group"><label class="form-label">Categoria</label><div class="cat-picker" id="purchaseCatPicker"></div></div>
   <div class="form-group"><label class="form-label">Notas (opcional)</label><textarea class="form-input" id="pNotes" placeholder="Observação..."></textarea></div>
+  <label><input type="checkbox" id="pSubscription"> Assinatura</label>
   <input type="hidden" id="purchaseEditId" value="">
   <button class="btn-primary" onclick="savePurchase()">💾 Salvar compra</button>
   <button class="btn-danger" id="purchaseDeleteBtn" style="display:none" onclick="deletePurchaseFromModal()">🗑️ Excluir compra</button>
@@ -1573,8 +1578,9 @@ const firebaseConfig = {
   messagingSenderId: "52132503494",
   appId: "1:52132503494:web:44a79cdf8ad7bfaaef1cc7"
 };
-const useEmulator = new URLSearchParams(location.search).has('emulator');
-if (useEmulator && !['localhost','127.0.0.1'].includes(location.hostname)) {
+const loopback = ['localhost','127.0.0.1'].includes(location.hostname);
+const useEmulator = loopback || new URLSearchParams(location.search).has('emulator');
+if (useEmulator && !loopback) {
   throw new Error('O emulador requer uma origem local.');
 }
 const demoProject = 'demo-novais';
@@ -2009,7 +2015,7 @@ function getInvoiceSplit(cardId, invoiceKey) {
 }
 
 // Faturas virtuais (ainda não pagas, aparecem na lista de transações)
-function getVirtualFaturas() { return F.invoiceEntries(S); }
+function getVirtualFaturas() { return F.invoiceEntries(S).map(row=>({...row,date:S.v2?.dueOverrides?.[row.id]||row.date})); }
 
 // Melhor dia para comprar no cartão
 function getBestBuyDay(card) {
@@ -2337,6 +2343,7 @@ function renderClosingTotals(){
   else settle.innerHTML=`💑 Você deve <strong>${fmt(-x.partnerOwesMe)}</strong> para ${closingEsc(partner)} pela divisão das contas.`;
 }
 function renderClosingPage(){
+  window.V2?.renderClosing();
   const box=document.getElementById('closingContent'); if(!box)return;
   const c=getClosing(),partner=getPartnerName();
   const month=document.getElementById('closingMonthName'); if(month) month.textContent=`${MO[S.currentMonth]} ${S.currentYear}`;
@@ -2584,6 +2591,7 @@ function openAddM(forceOwner) {
   document.getElementById('fDesc').value='';
   document.getElementById('fAmount').value='';
   document.getElementById('fNotes').value='';
+  document.getElementById('fImpulse').checked=false;
   document.getElementById('fInstCur').value='';
   document.getElementById('fInstTot').value='';
   document.getElementById('fSplitMe').value=50;
@@ -2621,7 +2629,7 @@ function saveTx() {
 
   const base = {
     id,desc,amount:realAmt,date,type:editType,
-    category:editCat,recurrence:editRec,notes,
+    category:editCat,recurrence:editRec,notes,impulsive:document.getElementById('fImpulse').checked,
     confirmed,createdAt:Date.now(),owner,splitMe,splitPartner
   };
 
@@ -2705,6 +2713,7 @@ function openEditModal(id) {
   document.getElementById('eAmount').value = Math.abs(tx.amount);
   document.getElementById('eDate').value   = tx.date;
   document.getElementById('eNotes').value  = tx.notes||'';
+  document.getElementById('eImpulse').checked=!!tx.impulsive;
   document.getElementById('eSplitMe').value     = tx.splitMe??50;
   document.getElementById('eSplitPartner').value= tx.splitPartner??50;
   document.getElementById('eEndDate').value=tx.endDate||'';
@@ -2746,7 +2755,8 @@ function saveEdit() {
    }
 
 
-  tx.notes     = notes;
+  tx.notes = notes;
+  tx.impulsive=document.getElementById('eImpulse').checked;
   tx.owner     = S.partner.enabled ? editModalOwner : 'me';
 
   if (tx.owner==='shared') {
@@ -3142,6 +3152,9 @@ function openObjectiveModal(editId){
     document.getElementById('objDeleteBtn').style.display='none';
     objEditColor='#7C4DFF';
   }
+  const select=document.getElementById('objOwner');
+  select.disabled=!S.partner.enabled;
+  select.value=S.objectives.find(row=>row.id===editId)?.owner || 'me';
   renderObjColorPicker();updateObjCalc();openModal('objectiveModal');
 }
 
@@ -3174,9 +3187,9 @@ function saveObjective(){
   if(!name||target<=0){alert('Preencha nome e valor da meta!');return;}
   if(editId){
     const o=S.objectives.find(x=>x.id===editId);if(!o)return;
-    Object.assign(o,{name,emoji,targetAmount:target,currentAmount:current,monthlyAmount:monthly,deadline,color:objEditColor});
+    Object.assign(o,{name,emoji,targetAmount:target,currentAmount:current,monthlyAmount:monthly,deadline,owner:document.getElementById('objOwner').value,color:objEditColor});
   } else {
-    S.objectives.push({id:genId(),name,emoji,targetAmount:target,currentAmount:current,monthlyAmount:monthly,deadline,color:objEditColor,createdAt:Date.now()});
+    S.objectives.push({id:genId(),name,emoji,targetAmount:target,currentAmount:current,monthlyAmount:monthly,deadline,owner:document.getElementById('objOwner').value,color:objEditColor,createdAt:Date.now()});
   }
   closeModal('objectiveModal');sync();renderHome();
   showToast(editId?'Meta atualizada!':'Meta criada! 🎯');
@@ -3638,7 +3651,7 @@ function toggleCatF(id){S.catFilter=S.catFilter===id?null:id;renderTxList();rend
 function toggleFilters(){document.getElementById('filterPanel').classList.toggle('open');document.getElementById('filterToggle').classList.toggle('active');}
 function setTxView(v,el){S.txView=v;document.querySelectorAll('.tab-pill').forEach(t=>t.classList.remove('active'));el.classList.add('active');renderTxList();}
 
-function getVirtualAcordos() { return F.agreements(S); }
+function getVirtualAcordos() { return F.agreements(S).map(row=>({...row,date:S.v2?.dueOverrides?.[row.id]||row.date})); }
 
 function acordoVirtualAction(id){
   const a=S.acordos.find(x=>x.id===id);
@@ -4078,6 +4091,7 @@ function openPurchaseModal(editId){
     document.getElementById('pDesc').value=p.desc;document.getElementById('pAmount').value=p.amount;
     document.getElementById('pDate').value=p.date;document.getElementById('pInstallments').value=p.installments||1;
     document.getElementById('pNotes').value=p.notes||'';
+    document.getElementById('pSubscription').checked=!!p.subscription;
     document.getElementById('pSplitMe').value=p.splitMe??50;document.getElementById('pSplitPartner').value=p.splitPartner??50;
     document.getElementById('purchaseEditId').value=p.id;
     purchaseSelectedCardId=p.cardId;purchaseEditCat=p.category||'outros';
@@ -4086,6 +4100,7 @@ function openPurchaseModal(editId){
   } else {
     document.getElementById('purchaseModalTitle').textContent='Nova compra';
     ['pDesc','pNotes'].forEach(id=>document.getElementById(id).value='');
+    document.getElementById('pSubscription').checked=false;
     document.getElementById('pAmount').value='';document.getElementById('pDate').value=td();
     document.getElementById('pInstallments').value=1;document.getElementById('pSplitMe').value=50;document.getElementById('pSplitPartner').value=50;
     document.getElementById('purchaseEditId').value='';
@@ -4124,9 +4139,9 @@ function savePurchase(){
   }
   if(editId){
     const p=S.cardPurchases.find(x=>x.id===editId);if(!p)return;
-    Object.assign(p,{cardId,desc,amount,date,installments,category:purchaseEditCat,notes,owner,splitMe,splitPartner});
+    Object.assign(p,{cardId,desc,amount,date,installments,category:purchaseEditCat,notes,subscription:document.getElementById('pSubscription').checked,owner,splitMe,splitPartner});
   } else {
-    S.cardPurchases.push({id:genId(),cardId,desc,amount,date,installments,category:purchaseEditCat,notes,owner,splitMe,splitPartner,createdAt:Date.now()});
+    S.cardPurchases.push({id:genId(),cardId,desc,amount,date,installments,category:purchaseEditCat,notes,subscription:document.getElementById('pSubscription').checked,owner,splitMe,splitPartner,createdAt:Date.now()});
   }
   const saved=S.selectedCardId;closeModal('purchaseModal');sync();S.selectedCardId=saved;renderCardsPage();
   showToast(editId?'Compra atualizada!':'Compra adicionada!');
@@ -5239,6 +5254,7 @@ document.addEventListener('DOMContentLoaded', () => {
     <div class="form-group"><label class="form-label">Prazo (opcional)</label><input class="form-input" id="objDeadline" type="date"></div>
   </div>
   <div id="objCalcPreview" style="display:none;padding:12px;background:var(--surface2);border-radius:10px;margin-bottom:10px;font-size:12px;color:var(--text2);line-height:1.8"></div>
+  <label class="form-label">Titular<select class="form-input" id="objOwner"><option value="me">Minha meta</option><option value="partner">Meta da parceira</option><option value="shared">Meta do casal</option></select></label>
   <input type="hidden" id="objEditId" value="">
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>

@@ -66,3 +66,4 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
   .topbar-brand { font-size:1.14rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms !important; scroll-behavior:auto !important; transition-duration:.01ms !important; } }
+.workspace-shortcuts { margin-top:1rem; }

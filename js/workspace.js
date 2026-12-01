@@ -6,6 +6,7 @@ window.V2 = (() => {
   const money = value => fmt(value / 100);
   const uuid = () => crypto.randomUUID();
   const labels = { me: 'Minha conta', partner: 'Conta da parceira', combined: 'Casal consolidado', shared: 'Compartilhado' };
+  const shortcuts = { Reconcile:'Atualizar meu saldo', Plan:'Ver fluxo de caixa', Cards:'Cartões', Assistant:'Meu assistente financeiro', Invest:'Investimentos', Signals:'Alertas' };
   const periods = { monthly: 'Mês', weekly: 'Semana', cycle: 'Ciclo' };
   const horizon = () => F.monthEnd(F.plusMonths(td(), 11));
   const p = () => S.v2 || {};
@@ -87,7 +88,7 @@ window.V2 = (() => {
         ['Comprometido até o próximo recebimento',money(cash.committed)], ['Falta para cobrir compromissos',money(cash.needed)],
         ['Próximo recebimento', cash.nextIncome ? money(cash.nextIncome.amountCents) + ' · ' + dateFmt(cash.nextIncome.date) + (cash.nextIncome.estimated ? ' (estimado)' : ' (previsto)') : 'Nenhum previsto'],
         ['Orçamento semanal disponível', money(weekly)]
-      ]) + '<div class="workspace-actions"><button onclick="goPage(\'Reconcile\')">Atualizar meu saldo</button><button onclick="goPage(\'Plan\')">Ver fluxo de caixa</button></div>' +
+      ]) + '<div class="workspace-actions">'+(p().shortcuts||['Reconcile','Plan']).filter(key=>Object.hasOwn(shortcuts,key)).map(key=>button(shortcuts[key],'shortcut',key)).join('')+'</div>' +
       (cash.firstDeficit ? '<p class="workspace-danger"><strong>Déficit projetado</strong> a partir de ' + text(dateFmt(cash.firstDeficit.date)) +
         '. Revise as contas antes de assumir novos gastos.</p>' : '') +
       (pending ? '<p class="workspace-danger">Conciliação em aberto. Confira a diferença antes de gastar.</p>' : '') + '</article>' +
@@ -338,11 +339,13 @@ window.V2 = (() => {
     if (cash.firstDeficit) signals.push('Risco de caixa: falta ' + money(cash.needed) + ' a partir de ' + dateFmt(cash.firstDeficit.date) + '. Adie gastos não essenciais ou revise vencimentos.');
     if (reserves.withdrawals.length > 1) signals.push('Resgates no mês: ' + reserves.withdrawals.length + '. Revise despesas que exigiram uso da reserva.');
     if (envelopesExceeded.length) signals.push('Categorias no limite: ' + envelopesExceeded.join(', ') + '.');
+    const impulse=S.transactions.filter(row=>row.impulsive&&F.realized(row,today)&&row.date>=first&&row.amount<0);
+    if (impulse.length) signals.push(impulse.length+' compras marcadas como impulso, somando '+money(-impulse.reduce((sum,row)=>sum+F.unit(row,'me'),0))+'.');
     if (growth.length) signals.push(...growth.map(row=>row.name + ' cresceu ' + money(row.delta) + ' em relação ao mês anterior.'));
     if (calcDuplicateAlert().length) signals.push('Há possíveis lançamentos duplicados. Compare data, descrição e valor no extrato.');
     set('v2Signals',list(signals.map(text),'Nenhum alerta detectado.') + '<p>O risco de caixa compara o menor saldo projetado com zero. Crescimento compara despesas por categoria com o mês anterior.</p>');
     const rec = detectRecurrences().map(row => text(row.desc + ' · ' + fmt(row.amount) + ' · ' + row.months.size + ' meses'));
-    const subscriptions = S.cardPurchases.filter(row=>row.category==='streaming' || row.kind==='subscription').map(row=>text(
+    const subscriptions = S.cardPurchases.filter(row=>row.category==='streaming' || row.kind==='subscription' || row.subscription).map(row=>text(
       row.desc + ' · ' + fmt(row.amount) + ' · ' + dateFmt(row.date)));
     set('v2Subscriptions',list([...new Set([...rec,...subscriptions])],'Nenhuma recorrência identificada.'));
   }
@@ -373,6 +376,20 @@ window.V2 = (() => {
       row.type === 'investmentMove' && row.movement === 'withdraw' ? row.amountCents : -row.amountCents;
   }
 
+  function renderClosing() {
+    const first=pfx(S.currentYear,S.currentMonth)+'-01', last=F.monthEnd(first);
+    const rows=Object.entries(S.budgets).filter(([,limit])=>F.cents(limit)>0).map(([id,limit])=>{
+      const actual=F.categorySpend(S,id,first,last,td(),'me',{realizedOnly:true});
+      return [getCat(id).name,money(F.cents(limit)),money(actual),money(F.cents(limit)-actual)];
+    });
+    set('v2ClosingSummary','<article class="workspace-card"><h2>Planejado e realizado</h2><div class="workspace-table">'+
+      table(['Categoria','Orçamento','Realizado','Diferença'],rows,'Envelopes mensais · '+first.slice(0,7))+'</div></article>');
+  }
+  function renderShortcuts() {
+    const selected=p().shortcuts||['Reconcile','Plan'];
+    set('v2ShortcutOptions',Object.entries(shortcuts).map(([id,label])=>
+      '<label class="workspace-check"><input type="checkbox" name="shortcut" value="'+id+'"'+(selected.includes(id)?' checked':'')+'> '+text(label)+'</label>').join(''));
+  }
   function renderHistory() {
     const history=[...(p().history||[]),...(p().restoredHistory||[]).map(row=>({...row,restored:true}))].sort((a,b)=>b.at.localeCompare(a.at));
     set('v2History',list(history.map(row=> '<strong>' +
@@ -385,6 +402,7 @@ window.V2 = (() => {
     if (!current) return;
     if (current === 'pageHome') { dashboard(); return; }
     if (current === 'pageCards') return;
+    if (current === 'pageMore') { renderShortcuts(); return; }
     if (!['pagePlan','pageReconcile','pageAssistant','pageSignals','pageStatements'].includes(current)) return;
     const owners = Object.entries(labels).filter(([id])=>id==='me'||(id==='partner'&&S.partner.enabled));
     document.querySelectorAll('[data-v2-owners]').forEach(element=>choices(element,owners));
@@ -601,9 +619,17 @@ window.V2 = (() => {
     if (!move) return;
     const { id,date,label } = move;
     const expected = snapshot();
+    if (!Store.same(expected,move.expected)) throw new Error('Os dados mudaram. Simule a conta novamente.');
     const state = Store.decode(expected);
-    state.v2.dueOverrides ||= {};
-    state.v2.dueOverrides[id] = date;
+    const row=state.transactions.find(item=>String(item.id)===id);
+    if (row && !F.realized(row,td())) {
+      row.date=date;
+      row.status='planned';
+      row.confirmed=false;
+    } else {
+      state.v2.dueOverrides ||= {};
+      state.v2.dueOverrides[id]=date;
+    }
     preview([label+' · novo vencimento '+dateFmt(date)],async ()=>{
       await saveState(state,expected);
       move = null;
@@ -637,6 +663,7 @@ window.V2 = (() => {
 
   const actions = {
     undo:undoAction,
+    shortcut:id=>{ if (Object.hasOwn(shortcuts,id)) goPage(id); },
     removeRecon:index=>{ reconItems.splice(Number(index),1); renderReconcile(); },
     cycle:id=>{
       const form=byId('v2CycleForm');
@@ -715,11 +742,19 @@ window.V2 = (() => {
     byId(id).addEventListener('submit',event=>{ event.preventDefault(); void guarded(()=>task(event.currentTarget)); });
   }
   submit('v2ContextForm', exportContext);
+  submit('v2Shortcuts',async form=>{
+    const expected=snapshot(), state=Store.decode(expected);
+    const selected=new FormData(form).getAll('shortcut').filter(key=>Object.hasOwn(shortcuts,key));
+    if (!selected.length) throw new Error('Selecione pelo menos um atalho.');
+    state.v2.shortcuts=selected;
+    await saveState(state,expected);
+    showToast('Atalhos salvos.');
+  });
   submit('v2MoveDateForm', form=>{
     const id=value(form,'entry'), date=value(form,'date');
     const row=cashForecast(horizon(),byId('v2CashScope').value||'me').entries.find(item=>String(item.id)===id);
     if (!row || !F.validDate(date) || date<td() || date>horizon()) throw new Error('Selecione uma conta e uma data dentro do horizonte.');
-    move={id,date,label:row.desc};
+    move={id,date,label:row.desc,expected:snapshot()};
     renderCash();
   });
   submit('v2IncomeForm',form=>{
@@ -825,6 +860,6 @@ window.V2 = (() => {
     byId('v2BuyForm').elements.date.value=td();
     byId('v2ReviewStatement').hidden=true;
   }
-  return { render, renderCards, panel, togglePrivacy, clearSession, openChatGPT, clearMove:()=>{move=null;render();},
+  return { render, renderCards, renderClosing, panel, togglePrivacy, clearSession, openChatGPT, clearMove:()=>{move=null;render();},
     applyMove:()=>void guarded(applyMove), reviewStatement:()=>void guarded(reviewStatement) };
 })();

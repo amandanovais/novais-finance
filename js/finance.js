@@ -197,9 +197,9 @@
     }
     return totals;
   }
-  function categorySpend(state, category, from, until, today, scope = 'me') {
+  function categorySpend(state, category, from, until, today, scope = 'me', { realizedOnly = false } = {}) {
     const direct = (state.transactions || []).filter(row => (row.amount < 0 || kind(row) === 'refund') && row.date >= from && row.date <= until &&
-      row.category === category && kind(row) !== 'invoice' && !internal(row))
+      row.category === category && kind(row) !== 'invoice' && !internal(row) && (!realizedOnly || realized(row,today)))
       .reduce((sum, row) => sum - unit(row, scope), 0);
     const credit = (state.cardPurchases || []).filter(row => row.category === category && row.date >= from &&
       row.date <= until && row.date <= today).reduce((sum, row) => sum + unit(row, scope), 0);
