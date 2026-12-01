@@ -36,13 +36,13 @@ Em operações, valores são inteiros em centavos sempre. Em partes legadas do c
 | `confirmPayment` | `transactionId` para despesa pendente e `date` opcional. Para cartão, use `cardId`, `invoiceKey` e `date`. |
 | `confirmReceipt` | `transactionId` de uma entrada prevista e `date` opcional. |
 | `createInstallment` | `cardId`, `desc`, `amountCents` total positivo, `date`, `category`, `installments` de 1 a 120; opcionalmente `owner` e `splitMe`. Inclua os juros no total, se houver. |
-| `reconcile` | `date` de hoje, `targetCents` igual ao saldo observado e `items` de 0 a 30 operações. Opcional `owner`. Cada item tem `type` e dados de `createTransaction`, `transfer` ou `investmentMove`, sem `id`. As datas e os titulares são herdados da conciliação. |
-| `transfer` | `owner`, `toOwner` distintos (`me` e `partner`), `amountCents` positivo, `date`; opcional `desc`. |
+| `reconcile` | `date` de hoje, `targetCents` igual ao saldo observado e `items` de 0 a 30 operações. Opcional `owner`. Cada item tem `type` e dados de `createTransaction`, `transfer` ou `investmentMove`, sem `id`. O titular é herdado da conciliação. O item pode trazer a própria data bancária até hoje e, se omitida, usa a data da conciliação. |
+| `transfer` | `owner`, `toOwner` distintos (`me`, `partner` ou `joint`, quando a conta estiver habilitada), `amountCents` positivo, `date`; opcional `desc`. |
 | `investmentMove` | `investmentId`, `movement` (`aport` ou `withdraw`), `amountCents` positivo e `date`; opcionais `owner` e `desc` (motivo obrigatório ao resgatar em modo recuperação). |
 | `createBudget` | `category`, `amountCents` positivo, `period` (`monthly`, `weekly` ou `cycle`), opcional `thresholds`, por exemplo `[50,75,90,100]`. Atualiza o limite se ele já existir para a categoria e o período. |
 | `createGoal` | `desc`, `amountCents` positivo, opcionais `date` para prazo e `owner`. |
 | `updatePlan` | Um ou mais de `marginCents`, `weeklyCapCents`, `reserveCents` (zero ou positivo) e `cycle`, que contém `id`, `name`, `owner`, `day` de 1 a 31, `amountCents` líquido positivo, `estimate` booleano. |
 
-Titular padrão é `me`. Quando o modo casal está ativo, `partner` se refere à segunda conta e `shared` divide lançamentos de receita ou despesa conforme `splitMe` (inteiro de 0 a 100, padrão 50). Datas devem estar em `AAAA-MM-DD`. `budgetMonth` e `invoiceKey` usam `AAAA-MM`; a chave da fatura se refere ao mês de **fechamento**. Pagamentos e recebimentos realizados não podem ter data futura.
+Titular padrão é `me`. Quando a conta conjunta está ativa, `joint` se refere ao saldo separado do casal. No modo casal, `partner` se refere à segunda conta e `shared` divide lançamentos de receita ou despesa conforme `splitMe` (inteiro de 0 a 100, padrão 50). Datas devem estar em `AAAA-MM-DD`. `budgetMonth` e `invoiceKey` usam `AAAA-MM`; a chave da fatura se refere ao mês de **fechamento**. Pagamentos e recebimentos realizados não podem ter data futura.
 
 Na conciliação, registre apenas movimentos reconhecidos. Uma diferença sem explicação permanece explícita. Não invente uma despesa, uma receita ou um ajuste para completar a diferença. Pagar uma fatura move caixa; para compras registradas no cartão, mantenha a categoria original da compra. Aportes, resgates e transferências mudam saldos e não são salários nem despesas de consumo.

@@ -5,11 +5,13 @@ window.V2 = (() => {
   const text = value => htmlText(value);
   const money = value => fmt(value / 100);
   const uuid = () => crypto.randomUUID();
-  const labels = { me: 'Minha conta', partner: 'Conta da parceira', combined: 'Casal consolidado', shared: 'Compartilhado' };
+  const labels = { me: 'Minha conta', partner: 'Conta da parceira', combined: 'Casal consolidado', joint: 'Conta conjunta', shared: 'Compartilhado' };
   const shortcuts = { Reconcile:'Atualizar meu saldo', Plan:'Ver fluxo de caixa', Cards:'Cartões', Assistant:'Meu assistente financeiro', Invest:'Investimentos', Signals:'Alertas' };
   const periods = { monthly: 'Mês', weekly: 'Semana', cycle: 'Ciclo' };
   const horizon = () => F.monthEnd(F.plusMonths(td(), 11));
   const p = () => S.v2 || {};
+  const bankChoices = () => [['me',labels.me], ...(S.partner.enabled ? [['partner',labels.partner]] : []),
+    ...(p().joint?.enabled ? [['joint',p().joint.name || labels.joint]] : [])];
   const set = (id, markup) => { byId(id).innerHTML = markup; };
   const value = (form, name) => form.elements[name].value;
   const amount = (form, name = 'amount') => F.cents(value(form, name));
@@ -361,7 +363,7 @@ window.V2 = (() => {
       ['Diferença inicial',input ? money(F.cents(input)-current) : '—'],
       ['Falta conciliar',input ? money(F.cents(input)-current-total) : '—']
     ]));
-    set('v2ReconcileItems',list(reconItems.map((row,i)=>text(row.desc + ' · ' + money(signedReconcile(row))) +
+    set('v2ReconcileItems',list(reconItems.map((row,i)=>text(row.desc + ' · ' + dateFmt(row.date) + ' · ' + money(signedReconcile(row))) +
       ' ' + button('Remover','removeRecon',i)),'Finalize com pendência se ainda houver valores sem identificação.'));
     const rows = (p().reconciliations || []).slice().reverse();
     set('v2ReconcileHistory', list(rows.map(row=>{
@@ -402,9 +404,18 @@ window.V2 = (() => {
     if (!current) return;
     if (current === 'pageHome') { dashboard(); return; }
     if (current === 'pageCards') return;
-    if (current === 'pageMore') { renderShortcuts(); return; }
+    if (current === 'pageMore') {
+      renderShortcuts();
+      const form=byId('v2JointForm');
+      if (!form.contains(document.activeElement)) {
+        form.elements.enabled.checked=!!p().joint?.enabled;
+        form.elements.name.value=p().joint?.name||'';
+        form.elements.balance.value=(p().joint?.initialBalanceCents||0)/100;
+      }
+      return;
+    }
     if (!['pagePlan','pageReconcile','pageAssistant','pageSignals','pageStatements'].includes(current)) return;
-    const owners = Object.entries(labels).filter(([id])=>id==='me'||(id==='partner'&&S.partner.enabled));
+    const owners = bankChoices();
     document.querySelectorAll('[data-v2-owners]').forEach(element=>choices(element,owners));
     document.querySelectorAll('[data-v2-categories]').forEach(element=>choices(element,categories()));
     if (current === 'pageAssistant') renderHistory();
@@ -414,7 +425,7 @@ window.V2 = (() => {
       renderReconcile();
     }
     if (current === 'pagePlan') {
-      choices(byId('v2CashScope'),S.partner.enabled ? [...owners,['combined',labels.combined]] : owners);
+      choices(byId('v2CashScope'),owners.length>1 ? [...owners,['combined',labels.combined]] : owners);
       choices(byId('v2BuyCard'),[['','Débito ou Pix'],...S.cards.filter(card=>!card.archived).map(row=>[String(row.id),row.name])]);
       if (activePanel==='Cash') renderCash();
       if (activePanel==='Cycle') renderCycles();
@@ -528,7 +539,8 @@ window.V2 = (() => {
     if (!response.ok) throw new Error('Não foi possível incluir a especificação do formato.');
     context.operationsSpecification = await response.text();
     if (selected.has('balances')) {
-      const scope = state.partner.enabled ? ['me','partner','combined'] : ['me'];
+      const active = bankChoices().map(([id])=>id);
+      const scope = active.length>1 ? [...active,'combined'] : active;
       context.balances = scope.map(owner=>({owner, currentCents:F.ledger(state,td(),td(),{scope:owner}).current}));
     }
     if (selected.has('transactions')) {
@@ -742,6 +754,14 @@ window.V2 = (() => {
     byId(id).addEventListener('submit',event=>{ event.preventDefault(); void guarded(()=>task(event.currentTarget)); });
   }
   submit('v2ContextForm', exportContext);
+  submit('v2JointForm',async form=>{
+    const expected=snapshot(), state=Store.decode(expected), balance=amount(form,'balance');
+    const name=value(form,'name').trim()||labels.joint;
+    if (/[<>]/.test(name) || Math.abs(balance)>1e11) throw new Error('Nome ou saldo inicial inválido.');
+    state.v2.joint={ enabled:form.elements.enabled.checked, name, initialBalanceCents:balance };
+    await saveState(state,expected);
+    showToast('Conta conjunta salva.');
+  });
   submit('v2Shortcuts',async form=>{
     const expected=snapshot(), state=Store.decode(expected);
     const selected=new FormData(form).getAll('shortcut').filter(key=>Object.hasOwn(shortcuts,key));
@@ -790,17 +810,19 @@ window.V2 = (() => {
   });
   submit('v2ReconcileItem',form=>{
     const kind=value(form,'kind'), owner=byId('v2Reconcile').elements.owner.value, desc=value(form,'desc').trim();
-    const cost=amount(form);
+    const cost=amount(form), date=value(form,'date');
+    if (!F.validDate(date) || date>td()) throw new Error('Informe a data da movimentação até hoje.');
     if (!desc || cost<=0) throw new Error('Informe descrição e valor positivo.');
     if (kind==='transfer') {
-      if (!S.partner.enabled) throw new Error('Ative o modo casal para transferir entre as duas contas.');
-      reconItems.push({type:'transfer',toOwner:owner==='me'?'partner':'me',desc,amountCents:cost});
+      const toOwner=value(form,'toOwner');
+      if (!toOwner || toOwner===owner) throw new Error('Selecione uma conta de destino diferente da origem.');
+      reconItems.push({type:'transfer',toOwner,desc,date,amountCents:cost});
     } else if (kind==='aport' || kind==='withdraw') {
       const investmentId=value(form,'invest');
       if (!investmentId) throw new Error('Selecione o investimento.');
-      reconItems.push({type:'investmentMove',investmentId,movement:kind,desc,amountCents:cost});
+      reconItems.push({type:'investmentMove',investmentId,movement:kind,desc,date,amountCents:cost});
     } else reconItems.push({type:'createTransaction',desc,category:value(form,'category'),
-      amountCents:kind==='expense'?-cost:cost,kind});
+      amountCents:kind==='expense'?-cost:cost,kind,date});
     form.elements.desc.value='';
     form.elements.amount.value='';
     renderReconcile();
@@ -848,6 +870,7 @@ window.V2 = (() => {
   byId('v2ContextForm').elements.until.value=F.monthEnd(td());
   byId('v2CashMonth').value=td().slice(0,7);
   byId('v2BuyForm').elements.date.value=td();
+  byId('v2ReconcileItem').elements.date.value=td();
   if (localStorage.getItem('novais_private')==='1') togglePrivacy();
   function clearSession() {
     move=null; buy=null; pending=null; reconItems=[]; statement=[];
@@ -856,6 +879,7 @@ window.V2 = (() => {
       'v2ReviewList','v2History','v2StatementRows','v2AssistantMessage']) byId(id).replaceChildren();
     byId('v2Reconcile').reset();
     byId('v2ReconcileItem').reset();
+    byId('v2ReconcileItem').elements.date.value=td();
     byId('v2BuyForm').reset();
     byId('v2BuyForm').elements.date.value=td();
     byId('v2ReviewStatement').hidden=true;

@@ -31,7 +31,7 @@ O estado legado é mantido em reais. A camada de cálculo converte na entrada e 
 | 5. Interface e painel | `index.html`, `v2.css` e `js/workspace.js`. Cinco abas, métricas principais, atalhos, privacidade local, temas, tabelas acessíveis e áreas seguras. |
 | 6. Caixa, ciclos e envelopes | Calendário e gráfico diário, linha zero, simulação de vencimento, titularidade, salários de dias configuráveis e mês de orçamento distinto da data bancária. Limites mensais, semanais e por ciclo com alertas configuráveis. |
 | 7. Cartões e projeção | A visão por cartão mantém as faturas e compras existentes. A consolidação mostra vencimentos, valores pendentes e limites seguros. Projeção de 12 meses, término de dívidas e simulador de compra com confirmação. |
-| 8. Reserva, viagens e casal | Patrimônio baseado nos registros, marcação de reserva, reserva-alvo, motivos de resgate, modo recuperação, viagens e vínculos a parcelas. Visões por titular e consolidadas, com transferências entre os dois saldos legados. |
+| 8. Reserva, viagens e casal | Patrimônio baseado nos registros, marcação de reserva, reserva-alvo, motivos de resgate, modo recuperação, viagens e vínculos a parcelas. Visões por titular e consolidadas, com transferências entre contas individuais e conjunta. |
 | 9. Relatórios e extras | Comparação planejamento/realizado, alertas determinísticos, marcação de compras por impulso e assinaturas, lista de desejos de 72 h, simulação de renda, metas por titular e importação CSV/OFX com classificação. |
 | 10. Revisão | `tests/emulator.cjs` e `emulator/` testam uso no caminho do GitHub Pages, dois contextos autenticados, controles de acesso, conciliação e importação. Comandos no README. |
 
@@ -53,10 +53,10 @@ Backup e contexto têm usos diferentes. Backup é um arquivo privado para recupe
 
 ## Limitações e decisões
 
-- Foram preservados os dois saldos bancários do modo casal. Contas nomeadas adicionais, conta conjunta com saldo separado e colaboração entre UIDs independentes ainda precisam de um modelo de contas. Use a visão consolidada e o titular Compartilhado para categorizar o casal.
+- Foram preservados os dois saldos bancários do modo casal. A conta conjunta opcional tem saldo separado no mesmo UID. Contas adicionais além das três e colaboração entre UIDs independentes seguem como evolução do modelo. A categoria de titular Compartilhado mantém a divisão entre as duas contas legadas.
 - O histórico patrimonial deriva de lançamentos, saldos iniciais e movimentações registradas. A corretora não é consultada. A base não registra preços históricos ou variações de mercado; informações desse tipo exigem cadastro separado. O rendimento percentual existente continua sendo uma estimativa.
 - Envelopes representam tetos, e metas representam destinações planejadas. O motor de caixa inclui contas e compromissos lançados para evitar lançar automaticamente uma obrigação e seu pagamento duas vezes. Para reservar um valor com data certa, registre o compromisso previsto. Também vale para financiamentos sem vínculo de acordo ou parcelamento.
 - Datas estimadas por ciclo usam dia nominal limitado ao último dia do mês. O salário legado da parceira conserva a estimativa no quinto dia útil, contando segunda a sexta. Não há integração com feriados. Valores previstos dependem da qualidade das datas e das estimativas registradas.
 - A importação de extrato lê CSV de três colunas e OFX de transações. Para movimentações internas, use a conciliação com vínculo à conta ou investimento para manter a natureza do lançamento. Bancos com outros layouts podem adaptar o CSV gratuitamente.
-- As conciliações reconhecem os lançamentos do próprio dia e deixam pendências explícitas. A revisão local deve confirmar data de movimentos de dias anteriores diretamente no extrato.
+- As conciliações aceitam data da movimentação até o dia do saldo informado e deixam pendências explícitas. O saldo informado é o saldo atual da conta.
 - O teste automatizado confirma o funcionamento estático no caminho do GitHub Pages e autenticação com usuários fictícios. A publicação e a inspeção das regras publicadas dependem da revisão da titular.

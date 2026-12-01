@@ -1145,6 +1145,14 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     <button onclick="goPage('Analytics')">Relatórios</button><button onclick="goPage('Signals')">Alertas e assinaturas</button>
     <button onclick="goPage('Settings')">Configurações e backup</button><button onclick="goPage('Statements')">Importar extrato CSV ou OFX</button>
   </div>
+  <article class="workspace-card workspace-shortcuts"><h2>Conta conjunta</h2><p>Separe o saldo bancário conjunto das duas contas individuais.</p>
+    <form id="v2JointForm" class="workspace-fields">
+      <label class="workspace-check"><input type="checkbox" name="enabled"> Usar conta conjunta</label>
+      <label>Nome<input name="name" maxlength="80" placeholder="Conta conjunta"></label>
+      <label>Saldo inicial (R$)<input name="balance" type="number" step=".01" required></label>
+      <button type="submit">Salvar conta conjunta</button>
+    </form>
+  </article>
   <article class="workspace-card workspace-shortcuts"><h2>Atalhos do Início</h2><form id="v2Shortcuts"><div id="v2ShortcutOptions" class="workspace-fields"></div><button type="submit">Salvar atalhos</button></form></article>
 </section>
 <section class="page workspace-page" id="pageAssistant" aria-labelledby="assistantTitle">
@@ -1182,9 +1190,11 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
           <option value="aport">Aporte</option><option value="withdraw">Resgate</option>
         </select></label>
         <label>Descrição ou motivo<input name="desc" maxlength="160" required></label>
+        <label>Data da movimentação<input name="date" type="date" required></label>
         <label>Valor (R$)<input name="amount" type="number" min=".01" step=".01" required></label>
         <label>Categoria<select name="category" data-v2-categories></select></label>
         <label>Investimento para aporte ou resgate<select name="invest" id="v2ReconcileInvest"></select></label>
+        <label>Destino da transferência<select name="toOwner" data-v2-owners></select></label>
         <button type="submit">Incluir na prévia</button>
       </form>
     </details>
@@ -2692,7 +2702,7 @@ function renderEditCatPick() {
 
 function openEditModal(id) {
   const tx=S.transactions.find(t=>t.id===id);
-  if (tx?.invoiceRef || tx?.transferId || tx?.investmentMoveId) return showToast('Abra o registro vinculado para ajustar esta movimentação.');
+  if (tx?.invoiceRef || tx?.transferId || tx?.investmentMoveId || tx?.owner==='joint') return showToast('Abra o registro vinculado para ajustar esta movimentação.');
   if (!tx) return;
   editModalId   = id;
   editModalType = tx.type||(tx.amount>0?'income':'expense');
@@ -3752,6 +3762,7 @@ function renderTxList() {
         else if (isCoverage)                     extra=`<span class="tx-status-tag">Cobertura</span>`;
         else if (isVirtAcordo)                   extra=`<span class="tx-status-tag">Acordo</span>`;
         else if (t.recurrence==='installment')   extra=`<span class="tx-status-tag">${t.instCurrent}/${t.instTotal}</span>`;
+        else if (owner==='joint')                extra='<span class="owner-badge shared">Conta conjunta</span>';
         else if (S.partner.enabled&&owner!=='me')extra=`<span class="owner-badge ${owner}">${owner==='shared'?'Casal':getPartnerName()}</span>`;
         else if (t.recurrence==='monthly')       extra=`<span class="tx-status-tag">Fixo</span>`;
         else if (isFut)                extra=`<span class="tx-status-tag">Futuro</span>`;

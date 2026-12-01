@@ -30,6 +30,7 @@
   const monthEnd = date => plusMonths(date, 0, 31);
   function split(amount, owner, share) {
     if (owner === 'partner') return { me: 0, partner: amount };
+    if (owner === 'joint') return { me: 0, partner: 0 };
     if (owner !== 'shared') return { me: amount, partner: 0 };
     const ratio = Number.isFinite(Number(share ?? 50)) ? Number(share ?? 50) : 50;
     const me = Math.sign(amount) * Math.round(Math.abs(amount) * Math.min(100, Math.max(0, ratio)) / 100);
@@ -65,12 +66,13 @@
       const invoices = new Map();
       for (const entry of cardInstallments(state, card, true)) {
         const key = entry.invoiceKey;
-        if (!invoices.has(key)) invoices.set(key, { date: entry.dueDate, me: 0, partner: 0 });
+        if (!invoices.has(key)) invoices.set(key, { date: entry.dueDate, me: 0, partner: 0, joint: 0 });
         const parts = split(entry.amountCents, entry.owner, entry.splitMe);
         invoices.get(key).me += parts.me;
         invoices.get(key).partner += parts.partner;
+        if (entry.owner === 'joint') invoices.get(key).joint += entry.amountCents;
       }
-      return [...invoices.entries()].flatMap(([key, value]) => ['me', 'partner'].filter(owner => value[owner] > 0)
+      return [...invoices.entries()].flatMap(([key, value]) => ['me', 'partner', 'joint'].filter(owner => value[owner] > 0)
         .map(owner => ({
           id: ['vf', card.id, key, owner].join('_'), desc: 'Fatura ' + card.name + ' (' + key + ')',
           date: value.date, amount: -value[owner] / 100, category: 'fatura', kind: 'invoice',
@@ -107,12 +109,15 @@
   }
   function unit(row, scope) {
     const amount = cents(row.amount);
-    return scope === 'combined' ? amount : split(amount, row.owner, row.splitMe)[scope];
+    if (scope === 'combined') return amount;
+    if (scope === 'joint') return row.owner === 'joint' ? amount : 0;
+    return split(amount, row.owner, row.splitMe)[scope];
   }
   function startBalance(state, scope) {
     const me = cents(state.initialBalance);
     const partner = cents(state.partner?.initialBalance);
-    return scope === 'combined' ? me + partner : scope === 'partner' ? partner : me;
+    const joint = Number.isSafeInteger(state.v2?.joint?.initialBalanceCents) ? state.v2.joint.initialBalanceCents : 0;
+    return scope === 'combined' ? me + partner + joint : scope === 'joint' ? joint : scope === 'partner' ? partner : me;
   }
   function salaryEstimates(state, today, until, transactions) {
     const cycles = state.v2?.cycles || [];

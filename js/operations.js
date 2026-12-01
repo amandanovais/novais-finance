@@ -19,7 +19,9 @@
   };
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
   const key = value => Store.safeId(value);
-  const ownerIs = value => ['me', 'partner', 'shared'].includes(value);
+  const cashOwners = ['me', 'partner', 'joint'];
+  const ownerIs = value => cashOwners.includes(value) || value === 'shared';
+  const enabledOwner = (state, value) => value === 'me' || (value === 'joint' ? state.v2.joint?.enabled === true : state.partner.enabled);
   const cleanText = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 180 &&
     !/[<>\x00-\x1f]/.test(value);
   const money = (value, min = -maxAmount) => Number.isSafeInteger(value) && value >= min && value <= maxAmount;
@@ -86,7 +88,7 @@
     const messages = {
       createTransaction: 'Lançamento', createInstallment: 'Compra parcelada', transfer: 'Transferência'
     };
-    if (present(op, 'owner')) assert(ownerIs(op.owner) && (op.owner === 'me' || state.partner.enabled), 'Titular indisponível.');
+    if (present(op, 'owner')) assert(ownerIs(op.owner) && enabledOwner(state,op.owner), 'Titular indisponível.');
     if (present(op, 'splitMe')) assert(op.owner === 'shared' && Number.isInteger(op.splitMe) && op.splitMe >= 0 && op.splitMe <= 100, 'Divisão inválida.');
     if (present(op, 'date')) assert(F.validDate(op.date), 'Data inválida.');
     if (present(op, 'category')) assert(categories.includes(op.category), 'Categoria desconhecida: ' + op.category);
@@ -147,11 +149,11 @@
       assert(rows.length, 'Fatura inexistente ou já paga.');
       const invoice = { cardId: card.id, invoiceKey: op.invoiceKey, paidDate: op.date, paidAt: now };
       for (const row of rows) {
-        const payer = row.owner === 'partner' && state.partner.enabled ? 'partner' : 'me';
+        const payer = row.owner === 'joint' || (row.owner === 'partner' && state.partner.enabled) ? row.owner : 'me';
         const suffix = '_' + row.owner;
         transaction(row.desc, F.cents(row.amount), 'invoice', 'realized',
           { owner: payer, category: 'fatura', invoiceRef: { cardId: card.id, invoiceKey: op.invoiceKey } }, suffix);
-        const name = row.owner === 'partner' ? 'Partner' : 'Me';
+        const name = { me:'Me',partner:'Partner',joint:'Joint' }[row.owner];
         invoice['txId' + name] = idFor(op, suffix);
         invoice['amount' + name] = -row.amount;
       }
@@ -174,8 +176,8 @@
         category: op.category, installments: op.installments, owner, splitMe: op.splitMe, createdAt: now });
       describe(messages[op.type], op.desc + ' · ' + op.installments + '×', op.amountCents, op.date);
     } else if (op.type === 'transfer') {
-      assert(owner !== 'shared' && ['me','partner'].includes(op.toOwner) && owner !== op.toOwner &&
-        state.partner.enabled && money(op.amountCents, 1) && op.date <= today, 'Transferência inválida.');
+      assert(owner !== 'shared' && cashOwners.includes(op.toOwner) && owner !== op.toOwner &&
+        enabledOwner(state,op.toOwner) && money(op.amountCents, 1) && op.date <= today, 'Transferência inválida.');
       const desc = op.desc || 'Transferência entre contas';
       const duplicate = state.transactions.some(row => F.kind(row) === 'transfer' && row.date === op.date &&
         (row.owner || 'me') === owner && F.cents(row.amount) === -op.amountCents && row.desc === desc);
@@ -222,7 +224,7 @@
       if (op.cycle) {
         const c = op.cycle;
         assert(subset(c, ['id','name','owner','day','amountCents','estimate']) && key(c.id) && cleanText(c.name) &&
-          ['me','partner'].includes(c.owner) && (c.owner === 'me' || state.partner.enabled) &&
+          cashOwners.includes(c.owner) && enabledOwner(state,c.owner) &&
           money(c.amountCents, 1) && Number.isInteger(c.day) && c.day >= 1 && c.day <= 31 &&
           typeof c.estimate === 'boolean', 'Ciclo salarial inválido.');
         state.v2.cycles = (state.v2.cycles || []).filter(row => row.id !== c.id).concat(c);
@@ -234,9 +236,9 @@
       const initial = F.ledger(state, today, today, { scope: owner }).current;
       for (const [i, item] of op.items.entries()) {
         assert(Store.isObject(item) && ['createTransaction','transfer','investmentMove'].includes(item.type) &&
-          subset(item, ['type', ...fields[item.type]]) && (!item.date || item.date === today) &&
+          subset(item, ['type', ...fields[item.type]]) && (!item.date || (F.validDate(item.date) && item.date <= today)) &&
           (!item.owner || item.owner === owner) && (!item.status || item.status === 'realized'), 'Movimentação inválida na conciliação.');
-        apply(state, { ...item, id: op.id + '_' + i, owner, date: today, status: 'realized' }, env);
+        apply(state, { ...item, id: op.id + '_' + i, owner, date: item.date || today, status: 'realized' }, env);
       }
       const final = F.ledger(state, today, today, { scope: owner }).current;
       const remaining = op.targetCents - final;

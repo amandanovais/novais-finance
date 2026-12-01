@@ -110,7 +110,7 @@
         if (['transactions', 'trash', 'cardPurchases', 'investMovements'].includes(name) &&
           (!validDate(row.date) || !Number.isFinite(Number(row.amount)) || Math.abs(Number(row.amount)) > 1e10))
           throw new Error('Data ou valor inválido: ' + name);
-        if (row.owner && !['me', 'partner', 'shared'].includes(row.owner)) throw new Error('Titular inválido.');
+        if (row.owner && !['me', 'partner', 'shared', 'joint'].includes(row.owner)) throw new Error('Titular inválido.');
       }
     }
   }
@@ -149,16 +149,21 @@
       } else if (!same(state[name], source[name])) conflicts.push(name);
     }
     if (isObject(source.v2)) {
-      for (const key of ['marginCents','weeklyCapCents','reserveCents','cycles','envelopes','trips','wishes','reconciliations','dueOverrides']) {
+      for (const key of ['marginCents','weeklyCapCents','reserveCents','cycles','envelopes','trips','wishes','reconciliations','dueOverrides','joint','shortcuts']) {
         const data = source.v2[key];
         if (data == null) continue;
         if (key.endsWith('Cents') && (!Number.isSafeInteger(data) || data < 0 || data > 1e11))
           throw new Error('Valor de planejamento inválido.');
-        if (key === 'dueOverrides') {
+        if (key === 'joint') {
+          if (!isObject(data) || typeof data.enabled !== 'boolean' || typeof data.name !== 'string' ||
+            !Number.isSafeInteger(data.initialBalanceCents)) throw new Error('Conta conjunta inválida.');
+        } else if (key === 'shortcuts') {
+          if (!Array.isArray(data) || data.some(id=>!safeId(id))) throw new Error('Atalhos inválidos.');
+        } else if (key === 'dueOverrides') {
           if (!isObject(data) || Object.entries(data).some(([id,date])=>!safeId(id) || !validDate(date))) throw new Error('Vencimentos inválidos.');
         } else if (!key.endsWith('Cents') && (!Array.isArray(data) || data.some(row => !isObject(row) || !safeId(row.id))))
           throw new Error('Registros de planejamento inválidos.');
-        if (key === 'cycles' && data.some(row => !['me','partner'].includes(row.owner) || !Number.isInteger(row.day) ||
+        if (key === 'cycles' && data.some(row => !['me','partner','joint'].includes(row.owner) || !Number.isInteger(row.day) ||
           row.day < 1 || row.day > 31 || !Number.isSafeInteger(row.amountCents))) throw new Error('Ciclos inválidos.');
         if (key === 'envelopes' && data.some(row => !['monthly','weekly','cycle'].includes(row.period) || !safeId(row.category) ||
           !Number.isSafeInteger(row.amountCents) || row.amountCents <= 0 || (row.thresholds != null && !Array.isArray(row.thresholds))))

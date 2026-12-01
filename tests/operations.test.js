@@ -97,3 +97,18 @@ test('CSV e OFX são analisados como dados e validam valores e datas', () => {
     [{date:today,desc:'Pagamento',amountCents:10025}]);
   assert.throws(()=>statement.parse('data,descricao,valor\n2026-12-32,Pet,12'));
 });
+
+test('a conta conjunta preserva os saldos individuais e consolida a transferência uma vez', async () => {
+  const source = {...original, v2:{version:1,joint:{enabled:true,name:'Família',initialBalanceCents:50000}}};
+  const op = operation('reconcile',{owner:'joint',targetCents:55000,date:today,items:[
+    {type:'createTransaction',desc:'Estorno reconhecido',kind:'refund',amountCents:5000,category:'pets',date:'2026-06-07'}
+  ]});
+  const { state } = await prepare(source,await envelope(source,[op]));
+  assert.equal(F.ledger(state,today,today,{scope:'joint'}).current,55000);
+  assert.equal(F.ledger(state,today,today,{scope:'me'}).current,404263);
+  assert.equal(F.monthly(state,'2026-06',today,'joint').income,0);
+  const move = operation('transfer',{owner:'me',toOwner:'joint',amountCents:1000,desc:'Para a conta conjunta',date:today},'op-2');
+  const next = await prepare(state,await envelope(state,[move],'batch-2'));
+  assert.equal(F.ledger(next.state,today,today,{scope:'combined'}).current,461763);
+  assert.equal(F.ledger(next.state,today,today,{scope:'joint'}).current,56000);
+});
