@@ -9,6 +9,7 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script src="./js/finance.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -1303,6 +1304,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     <div class="form-group"><label class="form-label">Parcelas pagas</label><input class="form-input" id="acPaid" type="number" min="0" placeholder="2" oninput="updateAcordoCalc()"></div>
   </div>
   <div class="form-group"><label class="form-label">Data de início</label><input class="form-input" id="acStartDate" type="date"></div>
+  <label><input id="acPayroll" type="checkbox"> Parcela já descontada no salário líquido</label>
   <div id="acordoCalcPreview" style="display:none;padding:12px;background:var(--surface2);border-radius:10px;margin-bottom:10px;font-size:12px;color:var(--text2);line-height:1.8"></div>
   <input type="hidden" id="acEditId" value="">
   <button class="btn-primary" onclick="saveAcordo()">💾 Salvar acordo</button>
@@ -1659,11 +1661,11 @@ function listenData() {
         let needs = false;
         S.transactions.forEach(t => {
           if (t.confirmed === undefined) {
-            t.confirmed = t.amount > 0 ? false : true;
+            t.confirmed = t.amount < 0;
             needs = true;
           }
         });
-        if (needs) { S.migrated = true; sync(); return; }
+        if (needs) S.migrated = true;
       }
     }
     renderAll();
@@ -1719,13 +1721,9 @@ S.objectives.forEach(o=>{obj[String(o.id).replace(/\./g,'_')]=o;});
 // ═══════════════════════════════════════════════════════════════
 // UTILS
 // ═══════════════════════════════════════════════════════════════
-const fmt = n => 'R$ ' + Math.abs(n).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
-const fmtShort = n => {
-  const abs = Math.abs(n);
-  if (abs >= 1000000) return 'R$'+(abs/1000000).toFixed(1)+'M';
-  if (abs >= 1000)    return 'R$'+(abs/1000).toFixed(1)+'k';
-  return fmt(n);
-};
+const F = NovaisFinance;
+const fmt = n => F.brl(F.cents(n));
+const fmtShort = fmt;
 
 // Data de HOJE no fuso local
 function td() {
@@ -1800,59 +1798,21 @@ function isPayDay(day){ return day===15||day===30||day===31; }
 // ═══════════════════════════════════════════════════════════════
 // CARTÕES — ciclo de fatura
 // ═══════════════════════════════════════════════════════════════
-function getInvoiceCycle(purchaseDate, closingDay, dueDay) {
-  const [py,pm,pd] = purchaseDate.split('-').map(Number);
-  let invMonth=pm, invYear=py;
-  if (pd>closingDay){ invMonth++; if(invMonth>12){invMonth=1;invYear++;} }
-  let dueMonth=invMonth, dueYear=invYear;
-  if (dueDay<=closingDay){ dueMonth++; if(dueMonth>12){dueMonth=1;dueYear++;} }
-  const lastDay = new Date(dueYear,dueMonth,0).getDate();
-  const adjDue  = Math.min(dueDay,lastDay);
-  return {
-    invoiceKey:`${invYear}-${String(invMonth).padStart(2,'0')}`,
-    dueDate:`${dueYear}-${String(dueMonth).padStart(2,'0')}-${String(adjDue).padStart(2,'0')}`
-  };
+function getInvoiceCycle(date, closing, due) {
+  return F.invoiceCycle(date, 1, closing, due);
 }
 
-function getInstallmentInvoice(purchaseDate, installmentNumber, closingDay, dueDay) {
-  const first = getInvoiceCycle(purchaseDate, closingDay, dueDay);
-  const [fy,fm] = first.invoiceKey.split('-').map(Number);
-  let im = fm+(installmentNumber-1);
-  let iy = fy+Math.floor((im-1)/12);
-  im     = ((im-1)%12)+1;
-  let dueMonth=im, dueYear=iy;
-  if (dueDay<=closingDay){ dueMonth++; if(dueMonth>12){dueMonth=1;dueYear++;} }
-  const lastDay = new Date(dueYear,dueMonth,0).getDate();
-  const adjDue  = Math.min(dueDay,lastDay);
-  return {
-    invoiceKey:`${iy}-${String(im).padStart(2,'0')}`,
-    dueDate:`${dueYear}-${String(dueMonth).padStart(2,'0')}-${String(adjDue).padStart(2,'0')}`,
-    installmentNumber
-  };
+function getInstallmentInvoice(date, number, closing, due) {
+  return F.invoiceCycle(date, number, closing, due);
 }
 
 function getCardOpenInstallments(cardId) {
-  const card = S.cards.find(c=>c.id===cardId);
-  if (!card) return [];
-  const result = [];
-  S.cardPurchases.filter(p=>p.cardId===cardId).forEach(p => {
-    const total = p.installments||1;
-    for (let n=1;n<=total;n++) {
-      const inv = getInstallmentInvoice(p.date,n,card.closingDay,card.dueDay);
-      const isPaid = S.cardInvoicesPaid.some(ip=>ip.cardId===cardId&&ip.invoiceKey===inv.invoiceKey);
-      if (!isPaid) result.push({
-        purchaseId:p.id, installmentNumber:n, totalInstallments:total,
-        amount:p.amount/total, invoiceKey:inv.invoiceKey, dueDate:inv.dueDate,
-        desc:p.desc, category:p.category, owner:p.owner||'me',
-        splitMe:p.splitMe, splitPartner:p.splitPartner
-      });
-    }
-  });
-  return result;
+  const card = S.cards.find(c => c.id === cardId);
+  return card ? F.cardInstallments(S, card, true).map(row => ({ ...row, amount: row.amountCents / 100 })) : [];
 }
 
 function calcCardUsedLimit(cardId) {
-  return getCardOpenInstallments(cardId).reduce((s,i)=>s+i.amount,0);
+  return getCardOpenInstallments(cardId).reduce((s,i)=>s+i.amountCents,0)/100;
 }
 function calcCardAvailable(cardId) {
   const card = S.cards.find(c=>c.id===cardId);
@@ -1864,7 +1824,7 @@ function getCardInvoice(cardId, invoiceKey) {
   const card = S.cards.find(c=>c.id===cardId);
   if (!card) return null;
   const installments = getCardOpenInstallments(cardId).filter(i=>i.invoiceKey===invoiceKey);
-  const total   = installments.reduce((s,i)=>s+i.amount,0);
+  const total   = installments.reduce((s,i)=>s+i.amountCents,0)/100;
   const dueDate = installments[0]?.dueDate||null;
   const isPaid  = S.cardInvoicesPaid.some(ip=>ip.cardId===cardId&&ip.invoiceKey===invoiceKey);
   return {invoiceKey,total,dueDate,installments,isPaid,card};
@@ -1895,53 +1855,7 @@ function getInvoiceSplit(cardId, invoiceKey) {
 }
 
 // Faturas virtuais (ainda não pagas, aparecem na lista de transações)
-function getVirtualFaturas() {
-  const entries = [];
-  S.cards.forEach(card => {
-    getCardInvoiceKeys(card.id).forEach(k => {
-      const paid = S.cardInvoicesPaid.find(ip=>ip.cardId===card.id&&ip.invoiceKey===k);
-      if (paid) return;
-      const inv = getCardInvoice(card.id,k);
-      if (!inv||inv.total===0||!inv.dueDate) return;
-      const split = getInvoiceSplit(card.id,k);
-      const [iy,im] = k.split('-').map(Number);
-      const label = `${MS[im-1]}/${iy}`;
-      if (split.me>0) entries.push({
-        id:`vf_${card.id}_${k}_me`, desc:`Fatura ${card.name} (${label})`,
-        amount:-split.me, date:inv.dueDate, category:'fatura',
-        confirmed:false, owner:'me', isVirtual:true, cardId:card.id, invoiceKey:k
-      });
-      if (split.partner>0&&S.partner.enabled) entries.push({
-        id:`vf_${card.id}_${k}_partner`, desc:`Fatura ${card.name} (${label})`,
-        amount:-split.partner, date:inv.dueDate, category:'fatura',
-        confirmed:false, owner:'partner', isVirtual:true, cardId:card.id, invoiceKey:k
-      });
-
-      // ← ADICIONA AQUI
-      if(split.partner>0&&S.partner.salaryAmount>0){
-        const pBalAtDue=inv.dueDate?partnerBalAtDate(inv.dueDate):partnerBal();
-        const shortage=split.partner-pBalAtDue;
-        if(shortage>0){
-          entries.push({
-            id:`vf_${card.id}_${k}_coverage`,
-            desc:`Cobertura fatura ${card.name} (${label})`,
-            amount:-shortage,
-            date:inv.dueDate,
-            category:'fatura',
-            confirmed:false,
-            owner:'me',
-            isVirtual:true,
-            cardId:card.id,
-            invoiceKey:k,
-            isCoverage:true
-          });
-        }
-      }
-
-    });  // ← fecha o forEach de invoiceKeys
-  });    // ← fecha o forEach de cards
-  return entries;
-}
+function getVirtualFaturas() { return F.invoiceEntries(S); }
 
 // Melhor dia para comprar no cartão
 function getBestBuyDay(card) {
@@ -1953,27 +1867,17 @@ function getBestBuyDay(card) {
 // ═══════════════════════════════════════════════════════════════
 // MODO CASAL
 // ═══════════════════════════════════════════════════════════════
-function getSplitFromOwner(amount, owner, splitMe, splitPartner) {
-  if (owner==='me')      return {me:amount,  partner:0};
-  if (owner==='partner') return {me:0,       partner:amount};
-  const sm=(splitMe??50)/100, sp=(splitPartner??50)/100;
-  return {me:amount*sm, partner:amount*sp};
+function getSplitFromOwner(amount, owner, splitMe) {
+  const values = F.split(F.cents(amount), owner, splitMe);
+  return { me: values.me / 100, partner: values.partner / 100 };
 }
+
 function getSplit(t) {
   return getSplitFromOwner(t.amount, t.owner||'me', t.splitMe, t.splitPartner);
 }
 
 function partnerBal() {
-  if (!S.partner.enabled) return 0;
-  const today = td();
-  let b = S.partner.initialBalance||0;
-  allSorted().forEach(t => {
-    if (t.date>today) return;
-    const {partner} = getSplit(t);
-    if (partner===0) return;
-    if (partner>0) { if (t.confirmed) b+=partner; } else { b+=partner; }
-  });
-  return b;
+  return S.partner.enabled ? cashForecast(td(), 'partner').current / 100 : 0;
 }
 
 function coupleStats(y,m) {
@@ -2106,20 +2010,13 @@ function getEmergencyFundTarget() {
 
 // Sugestão: quanto investir esse mês?
 function getInvestSuggestion() {
-  const bal = curBal();
-  renderObjectives();
-  // soma acordos do mês
-  const today = td();
-  const [y,m] = today.split('-').map(Number);
-  const monthPfx = pfx(y,m-1>=0?m-1:11);
-  const acordoTotal = S.acordos.reduce((s,a)=>s+a.installmentAmount,0);
-  // faturas previstas
-  const faturas = getVirtualFaturas()
-    .filter(v=>v.date.startsWith(pfx(y,m-1>=0?m-1:11))&&v.owner==='me')
-    .reduce((s,v)=>s+Math.abs(v.amount),0);
-  const available = bal - acordoTotal - faturas;
-  // Sugere 20% do disponível
-  return Math.max(0, available * 0.20);
+  const cash = cashForecast();
+  const month = td().slice(0, 7);
+  const stats = F.monthly(S, month, td());
+  const pending = cash.entries.filter(row => row.date.startsWith(month) && !F.internal(row));
+  const result = stats.income + stats.expense + pending.reduce((sum, row) => sum + row.amountCents, 0);
+  return S.modoAperto || cash.firstDeficit || S.v2?.reconciliations?.some(row => !row.undone && !row.superseded && row.remainingCents)
+    || result <= 0 ? 0 : Math.floor(cash.safe / 5) / 100;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -2364,86 +2261,43 @@ function renderAll() {
 // ═══════════════════════════════════════════════════════════════
 // CÁLCULOS DE SALDO
 // ═══════════════════════════════════════════════════════════════
-function allSorted() {
-  return [...S.transactions].sort((a,b)=>a.date.localeCompare(b.date)||(a.createdAt||0)-(b.createdAt||0));
+function allSorted() { return [...S.transactions].filter(t => F.validDate(t.date)).sort(F.compare); }
+
+function cashForecast(until = F.monthEnd(F.plusMonths(td(), 11)), scope = 'me', options = {}) {
+  return F.ledger(S, td(), until, { scope, ...options });
 }
 
-// Saldo real — só transações confirmadas até hoje
-function curBal() {
-  const today = td();
-  let b = S.initialBalance;
-  allSorted().forEach(t => {
-    if (t.date>today) return;
-    const {me} = getSplit(t);
-    if (me===0) return;
-    if (me>0) { if (t.confirmed) b+=me; } else { b+=me; }
-  });
-  return b;
-}
+function curBal() { return cashForecast(td()).current / 100; }
 
-// Running balance para cada transação (usado na lista)
 function calcRunning() {
-  const txs = allSorted();
-  let bal = S.initialBalance;
-  const map = {};
-  for (const t of txs) {
-    const {me} = getSplit(t);
-    if (me!==0) {
-      if (me>0) { if (t.confirmed) bal+=me; } else { bal+=me; }
-    }
-    map[t.id] = bal;
-  }
-  return {bal, map};
+  const actual = cashForecast(td());
+  return { bal: actual.current / 100, map: Object.fromEntries(
+    Object.entries(actual.running).map(([id, value]) => [id, value / 100])
+  ) };
 }
 
-// Stats do mês: entradas confirmadas, saídas, projeção
 function mStats(y,m) {
-  const p = pfx(y,m);
-  const txs = S.transactions.filter(t=>t.date.startsWith(p));
-  let inc=0, exp=0, proj=0;
-  txs.forEach(t => {
-    const {me} = getSplit(t);
-    if (me===0) return;
-    if (me>0)  { if (t.confirmed) inc+=me; else proj+=me; }
-    else        exp+=me;
-  });
-  return {inc,exp,proj};
+  const row = F.monthly(S, pfx(y,m), td());
+  return { inc: row.income / 100, exp: row.expense / 100, proj: row.expected / 100 };
 }
 
-// Projeção de saldo até o fim de um mês
 function projBal(y,m) {
-  const end = `${y}-${String(m+1).padStart(2,'0')}-31`;
-  let b = S.initialBalance;
-  allSorted().filter(t=>t.date<=end).forEach(t=>{ b+=getSplit(t).me; });
-  getVirtualFaturas().filter(v=>v.date<=end).forEach(v=>{ b+=v.amount; });
-  return b;
+  const end = F.monthEnd(pfx(y,m) + '-01');
+  if (end >= td()) return cashForecast(end).end / 100;
+  return (F.startBalance(S, 'me') + allSorted()
+    .filter(t => F.realized(t, end)).reduce((sum, t) => sum + F.unit(t, 'me'), 0)) / 100;
 }
 
-// Data em que saldo fica negativo pela primeira vez
 function findNegDate() {
-  const today = td();
-  let b = S.initialBalance;
-  for (const t of allSorted()) {
-    const {me} = getSplit(t);
-    if (me===0) continue;
-    if (me>0&&!t.confirmed) continue;
-    b+=me;
-    if (b<0&&t.date>=today) return {date:t.date, bal:b};
-  }
-  // Checar faturas virtuais também
-  for (const v of getVirtualFaturas().sort((a,b)=>a.date.localeCompare(b.date))) {
-    if (v.date<today) continue;
-    b+=v.amount;
-    if (b<0) return {date:v.date, bal:b};
-  }
-  return null;
+  const warning = cashForecast().firstDeficit;
+  return warning ? { date: warning.date, bal: warning.balance / 100 } : null;
 }
 
 // Alerta de dias sem receita
 function calcNoIncomeAlert() {
   const today = td();
   const inc = S.transactions
-    .filter(t=>t.amount>0&&t.confirmed&&t.date&&t.date<=today)
+    .filter(t=>!F.internal(t)&&F.unit(t,'me')>0&&F.realized(t,today))
     .sort((a,b)=>b.date.localeCompare(a.date));
   if (inc.length===0) return null;
   const lastDate = inc[0].date;
@@ -2458,88 +2312,12 @@ function calcNoIncomeAlert() {
 // STREAK
 // ═══════════════════════════════════════════════════════════════
 function calcStreak() {
-  const today    = new Date();
-  const todayStr = td();
-  let streak=0, maxDays=730;
-  if (S.transactions.length>0) {
-    const oldest = [...S.transactions].map(t=>t.date).sort()[0];
-    if (oldest) {
-      const [oy,om,od] = oldest.split('-').map(Number);
-      maxDays = Math.min(730, Math.floor((today-new Date(oy,om-1,od))/(1000*60*60*24))+1);
-    }
-  }
-  if (maxDays===0) return {current:0,startDate:todayStr,record:S.streakRecord,recordDate:S.streakRecordDate,recordUpdated:false};
-
-  for (let i=0;i<maxDays;i++) {
-    const check = new Date(today.getFullYear(),today.getMonth(),today.getDate()-i);
-    const ds = `${check.getFullYear()}-${String(check.getMonth()+1).padStart(2,'0')}-${String(check.getDate()).padStart(2,'0')}`;
-    const broke = S.transactions.some(t=>t.date===ds&&t.amount<0&&STREAK_CATS.includes(t.category));
-    if (broke) break;
-    streak++;
-  }
-
-  const start = new Date(today.getFullYear(),today.getMonth(),today.getDate()-streak+1);
-  const startStr = `${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,'0')}-${String(start.getDate()).padStart(2,'0')}`;
-  let recordUpdated=false;
-  if (streak>S.streakRecord) { S.streakRecord=streak; S.streakRecordDate=todayStr; recordUpdated=true; }
-  return {current:streak,startDate:startStr,record:S.streakRecord,recordDate:S.streakRecordDate,recordUpdated};
-}
-
-// ═══════════════════════════════════════════════════════════════
-// SAÚDE FINANCEIRA — score 0-100 (pura matemática)
-// ═══════════════════════════════════════════════════════════════
-function calcHealthScore() {
-  const bal     = curBal();
-  const today   = td();
-  const [y,m]   = today.split('-').map(Number);
-  const st      = mStats(y,m-1>=0?m-1:11);   // mês atual
-  const monthly = Math.abs(st.exp)||1;
-  const income  = st.inc||0;
-
-  // 1. Reserva de emergência (0-30 pts): saldo / (6× gastos mensais)
-  const emergTarget = getEmergencyFundTarget()||monthly*6;
-  const emergPct    = Math.min(1, Math.max(0, bal/emergTarget));
-  const emergScore  = emergPct * 30;
-
-  // 2. Comprometimento de renda (0-25 pts): menos dívidas = melhor
-  const totalDebt   = S.acordos.reduce((s,a)=>s+getAcordoRemainingAmount(a),0);
-  const debtIncome  = income>0 ? totalDebt/(income*12) : 1; // anos de renda
-  const debtScore   = Math.max(0, 25 - debtIncome*25);
-
-  // 3. Saldo positivo (0-20 pts)
-  const balScore = bal>0 ? Math.min(20, (bal/monthly)*10) : 0;
-
-  // 4. Meta de gastos cumprida (0-15 pts)
-  let goalScore=10; // neutro se sem meta
-  if (S.monthlyGoal>0) {
-    const usedPct = Math.abs(st.exp)/S.monthlyGoal;
-    goalScore = usedPct<=1 ? 15 : Math.max(0, 15-(usedPct-1)*15);
-  }
-
-  // 5. Tem investimentos (0-10 pts)
-  const invested    = getTotalInvested();
-  const investScore = Math.min(10, (invested/Math.max(1,monthly))*5);
-
-  const total = Math.round(emergScore+debtScore+balScore+goalScore+investScore);
-  const score = Math.min(100, Math.max(0, total));
-
-  let label, color;
-  if (score>=80){ label='Excelente 🏆'; color='var(--green)'; }
-  else if (score>=60){ label='Bom 👍';   color='var(--cyan)';  }
-  else if (score>=40){ label='Regular ⚠️'; color='var(--yellow)'; }
-  else if (score>=20){ label='Atenção 🔴'; color='var(--orange)'; }
-  else { label='Crítico 🚨'; color='var(--red)'; }
-
-  return {
-    score, label, color,
-    breakdown:{
-      emergencia:{score:Math.round(emergScore),  max:30, label:'Reserva',      pct:emergPct*100},
-      dividas:   {score:Math.round(debtScore),   max:25, label:'Dívidas',      pct:Math.max(0,100-debtIncome*100)},
-      saldo:     {score:Math.round(balScore),     max:20, label:'Saldo',        pct:Math.min(100,(bal/monthly)*50)},
-      meta:      {score:Math.round(goalScore),    max:15, label:'Meta gastos',  pct:S.monthlyGoal>0?Math.min(100,(1-Math.abs(st.exp)/S.monthlyGoal)*100):50},
-      invest:    {score:Math.round(investScore),  max:10, label:'Investimentos',pct:Math.min(100,(invested/Math.max(1,monthly))*50)},
-    }
-  };
+  const today = td();
+  const current = F.noSpendDays(S, today);
+  const recordUpdated = current > S.streakRecord;
+  if (recordUpdated) { S.streakRecord = current; S.streakRecordDate = today; }
+  return { current, startDate: F.plusDays(today, 1 - Math.max(1, current)),
+    record: S.streakRecord, recordDate: S.streakRecordDate, recordUpdated };
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -2681,7 +2459,7 @@ function saveTx() {
   const today    = td();
   const isIncome = editType==='income';
   const realAmt  = isIncome ? Math.abs(amount) : -Math.abs(amount);
-  const confirmed= isIncome ? (date<=today) : true;
+  const confirmed= date<=today;
   const [y,m,d]  = date.split('-').map(Number);
   const nominal  = d;
 
@@ -2702,7 +2480,7 @@ function saveTx() {
       let fd;
       if (isIncome&&isPayDay(nominal)){fd=makeAdjustedDate(yr,mo-1,nominal).date;}
       else {const last=new Date(yr,mo,0).getDate();fd=`${yr}-${String(mo).padStart(2,'0')}-${String(Math.min(nominal,last)).padStart(2,'0')}`;}
-      pushTx({id:i===cur?id:genId(),instCurrent:i,date:fd,nominalDay:isPayDay(nominal)?nominal:null,confirmed:isIncome?fd<=today:true});
+      pushTx({id:i===cur?id:genId(),instCurrent:i,date:fd,nominalDay:isPayDay(nominal)?nominal:null,confirmed:fd<=today});
     }
   } else if (editRec==='monthly') {
   base.groupId=id;
@@ -2713,7 +2491,7 @@ function saveTx() {
     if(isIncome&&isPayDay(nominal)){fd=makeAdjustedDate(yr,mo-1,nominal).date;}
     else{const last=new Date(yr,mo,0).getDate();fd=`${yr}-${String(mo).padStart(2,'0')}-${String(Math.min(nominal,last)).padStart(2,'0')}`;}
     if(endDate&&fd>endDate) break;  // ← para aqui
-    pushTx({id:i===0?id:genId(),date:fd,nominalDay:isPayDay(nominal)?nominal:null,confirmed:isIncome?fd<=today:true});
+    pushTx({id:i===0?id:genId(),date:fd,nominalDay:isPayDay(nominal)?nominal:null,confirmed:fd<=today});
   }
    } else {
     base.nominalDay=isPayDay(nominal)?nominal:null;
@@ -2825,7 +2603,7 @@ function saveEdit() {
     tx.instCurrent=parseInt(document.getElementById('eInstCur').value)||tx.instCurrent;
     tx.instTotal  =parseInt(document.getElementById('eInstTot').value)||tx.instTotal;
   }
-  if (isIncome&&date>today) tx.confirmed=false;
+  if (date>today) { tx.confirmed=false; tx.status='planned'; }
   const [,,d]=date.split('-').map(Number);
   if (isIncome&&isPayDay(d)) tx.nominalDay=d;
   closeModal('editModal');
@@ -2841,8 +2619,8 @@ function deleteFromEdit()  { closeModal('editModal');   setTimeout(()=>deleteTx(
 // ═══════════════════════════════════════════════════════════════
 function confirmReceipt(id) {
   const tx=S.transactions.find(t=>t.id===id);
-  if (!tx) return;
-  tx.confirmed=true; tx.confirmedAt=Date.now();
+  if (!tx || tx.date > td()) return;
+  tx.status='realized'; tx.confirmed=true; tx.confirmedAt=Date.now();
   sync(); renderAll();
   showToast(`"${tx.desc}" confirmado! ✅`);
 }
@@ -3096,21 +2874,14 @@ function calcModoAperto(){
   const p=pfx(y,m-1);
 
   // Quanto já gastei esse mês
-  const gastoAtual=S.transactions
-    .filter(t=>t.date.startsWith(p)&&t.amount<0)
-    .reduce((s,t)=>s+Math.abs(getSplit(t).me),0);
+  const gastoAtual=-mStats(y,m-1).exp;
 
   // Receita confirmada + projetada do mês
-  const receitaMes=S.transactions
-    .filter(t=>t.date.startsWith(p)&&t.amount>0)
-    .reduce((s,t)=>s+(t.confirmed?getSplit(t).me:0),0);
+  const receitaMes=mStats(y,m-1).inc;
 
   // Faturas e acordos ainda a pagar no mês
-  const compromissos=getVirtualFaturas()
-    .filter(v=>v.date.startsWith(p)&&v.owner==='me')
-    .reduce((s,v)=>s+Math.abs(v.amount),0)
-    + S.acordos.filter(a=>a.paidInstallments<a.totalInstallments)
-      .reduce((s,a)=>s+a.installmentAmount,0);
+  const remaining = cashForecast(F.monthEnd(today));
+  const compromissos = -remaining.entries.filter(t=>t.amountCents<0).reduce((sum,t)=>sum+t.amountCents,0)/100;
 
   const saldoAtual=curBal();
   const projecaoFim=receitaMes-gastoAtual-compromissos;
@@ -3123,7 +2894,7 @@ function calcModoAperto(){
     .slice(0,5);
 
   // Limite seguro diário para os dias restantes
-  const disponivelHoje=Math.max(0,saldoAtual-compromissos);
+  const disponivelHoje=calcSafeSpend();
   const limiteDiario=diasRestantes>0?disponivelHoje/diasRestantes:0;
 
   return{deficit,gastoAtual,receitaMes,compromissos,naoEssenciais,limiteDiario,diasRestantes,saldoAtual};
@@ -3178,19 +2949,9 @@ function calcAboveAverageAlerts(){
 
 // Janela segura: quanto posso gastar hoje sem ficar negativo até o fim do mês
 function calcSafeSpend(){
-  const today=td();
-  const [y,m,d]=today.split('-').map(Number);
-  const diasRestantes=new Date(y,m,0).getDate()-d+1;
-  const bal=curBal();
-  const compromissos=getVirtualFaturas()
-    .filter(v=>v.date>today&&v.owner==='me')
-    .reduce((s,v)=>s+Math.abs(v.amount),0)
-    +S.acordos.filter(a=>a.paidInstallments<a.totalInstallments)
-     .reduce((s,a)=>s+a.installmentAmount,0);
-  const disponivel=bal-compromissos;
-  if(disponivel<=0) return 0;
-  return disponivel/Math.max(1,diasRestantes);
+  return S.v2?.reconciliations?.some(row => !row.undone && !row.superseded && row.remainingCents) ? 0 : cashForecast().safe / 100;
 }
+
 let objEditColor='#7C4DFF';
 
 function renderObjColorPicker(){
@@ -3347,7 +3108,7 @@ function capAlerts(box,max){
 function renderHome() {
   const bal  = curBal();
   const hero = document.getElementById('heroBalance');
-  hero.textContent  = (bal<0?'-':'')+fmt(bal);
+  hero.textContent  = fmt(bal);
   hero.className    = 'hero-amount'+(bal<0?' neg':'');
   document.getElementById('heroSub').textContent =
     new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
@@ -3437,9 +3198,7 @@ if(safeEl){
   if (S.acordos.length>0) {
     const today3 = td();
     const [ay,am] = today3.split('-').map(Number);
-    const totalParcelas = S.acordos
-      .filter(a=>a.paidInstallments<a.totalInstallments)
-      .reduce((s,a)=>s+a.installmentAmount,0);
+    const totalParcelas = -cashForecast(F.monthEnd(today3)).entries.filter(t=>t.kind==='agreement').reduce((sum,t)=>sum+t.amountCents,0)/100;
     if (totalParcelas>0) {
       acBox.innerHTML = `<div class="alert-card info" style="cursor:pointer"
         onclick="goPage('Acordos',document.querySelectorAll('.nav-item')[3])">
@@ -3457,11 +3216,9 @@ if(safeEl){
     const p = pfx(S.currentYear,S.currentMonth);
     Object.entries(S.budgets).forEach(([catId,limit])=>{
       if (!limit||limit<=0) return;
-      const spent = S.transactions
-        .filter(t=>t.date.startsWith(p)&&t.amount<0&&t.category===catId)
-        .reduce((s,t)=>s+Math.abs(getSplit(t).me),0);
+      const spent = F.categorySpend(S, catId, p + '-01', F.monthEnd(p + '-01'), td()) / 100;
       const pct = spent/limit;
-      if (pct>=0.8) {
+      if (pct>=0.5) {
         const cat = getCat(catId);
         const cls = pct>=1 ? 'danger' : 'warning';
         budBox.innerHTML += `<div class="alert-card ${cls}">
@@ -3489,39 +3246,11 @@ if(safeEl){
   } else { recBox.innerHTML=''; }
 
   // ── 7. SAÚDE FINANCEIRA ─────────────────────────────────────
-  const hBox  = document.getElementById('healthContainer');
-  const health= calcHealthScore();
-  const circ  = 2*Math.PI*34; // raio 34
-  const dash  = circ*(1-health.score/100);
-  const bd    = health.breakdown;
-  const metrics = Object.values(bd).map(m=>{
-    const pct = Math.min(100,Math.max(0,m.pct));
-    const clr = pct>=70?'var(--green)':pct>=40?'var(--yellow)':'var(--red)';
-    return `<div class="health-metric">
-      <div class="health-metric-label">${m.label}</div>
-      <div class="health-metric-val" style="color:${clr}">${Math.round(pct)}%</div>
-      <div class="health-metric-bar"><div class="health-metric-bar-fill" style="width:${pct}%;background:${clr}"></div></div>
-    </div>`;
-  }).join('');
-  hBox.innerHTML = `<div class="health-card">
-    <div class="health-top">
-      <div class="health-ring-wrap">
-        <svg width="80" height="80" viewBox="0 0 80 80">
-          <circle class="health-ring-bg" cx="40" cy="40" r="34"/>
-          <circle class="health-ring-fill" cx="40" cy="40" r="34"
-            stroke="${health.color}"
-            stroke-dasharray="${circ}"
-            stroke-dashoffset="${dash}"/>
-        </svg>
-        <div class="health-score-num" style="color:${health.color}">${health.score}</div>
-      </div>
-      <div class="health-right">
-        <div class="health-title">Saúde Financeira</div>
-        <div class="health-subtitle" style="color:${health.color}">${health.label}</div>
-      </div>
-    </div>
-    <div class="health-metrics">${metrics}</div>
-  </div>`;
+  const risk = cashForecast();
+  setEl('healthContainer', `<div class="health-card"><div class="health-title">Risco de caixa</div>
+    <strong>${risk.firstDeficit ? 'Déficit projetado' : risk.safe ? 'Margem disponível' : 'Sem margem para novos gastos'}</strong>
+    <p>Menor saldo projetado: ${fmt(risk.lowest / 100)}. Margem de segurança: ${fmt(risk.margin / 100)}.</p>
+    <p>Disponível = menor saldo menos a margem, com mínimo de zero.</p></div>`);
 
   // ── 8. SUGESTÕES DE CORTE ───────────────────────────────────
   const cutBox = document.getElementById('cutSuggestContainer');
@@ -3750,35 +3479,7 @@ function toggleCatF(id){S.catFilter=S.catFilter===id?null:id;renderTxList();rend
 function toggleFilters(){document.getElementById('filterPanel').classList.toggle('open');document.getElementById('filterToggle').classList.toggle('active');}
 function setTxView(v,el){S.txView=v;document.querySelectorAll('.tab-pill').forEach(t=>t.classList.remove('active'));el.classList.add('active');renderTxList();}
 
-function getVirtualAcordos(){
-  const entries=[];
-  S.acordos.forEach(a=>{
-    if(!a.startDate) return;
-    const remaining=a.totalInstallments-a.paidInstallments;
-    if(remaining<=0) return;
-    const [sy,sm,sd]=a.startDate.split('-').map(Number);
-    for(let i=0;i<remaining;i++){
-      const num=a.paidInstallments+1+i;
-      let m=sm+(num-1), y=sy+Math.floor((m-1)/12);
-      m=((m-1)%12)+1;
-      const last=new Date(y,m,0).getDate();
-      const d=Math.min(sd,last);
-      const date=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-      entries.push({
-        id:`vacordo_${a.id}_${num}`,
-        desc:`${a.emoji||'🤝'} ${a.name} (${num}/${a.totalInstallments})`,
-        amount:-a.installmentAmount,
-        date,
-        category:'outros',
-        confirmed:false,
-        owner:'me',
-        isVirtualAcordo:true,
-        acordoId:a.id
-      });
-    }
-  });
-  return entries;
-}
+function getVirtualAcordos() { return F.agreements(S); }
 
 function acordoVirtualAction(id){
   const a=S.acordos.find(x=>x.id===id);
@@ -3803,7 +3504,7 @@ function renderTxList() {
   if (S.txView==='expenses') txs=txs.filter(t=>t.amount<0);
   if (S.txView==='income')   txs=txs.filter(t=>t.amount>0);
   if (S.txView==='fixed')    txs=txs.filter(t=>t.recurrence==='monthly'||t.recurrence==='installment');
-  if (S.txView==='future')   txs=txs.filter(t=>t.date>today||(t.amount>0&&!t.confirmed));
+  if (S.txView==='future')   txs=txs.filter(t=>!F.realized(t,today));
   if (S.txView==='shared')   txs=txs.filter(t=>t.owner==='shared'||t.owner==='partner');
   if (S.catFilter)           txs=txs.filter(t=>t.category===S.catFilter);
   if (search)                txs=txs.filter(t=>t.desc.toLowerCase().includes(search)||(t.notes||'').toLowerCase().includes(search));
@@ -3837,7 +3538,7 @@ function renderTxList() {
   list.innerHTML=Object.entries(days).map(([d,items])=>{
     const dayTotal   = items.reduce((s,t)=>s+getSplit(t).me,0);
     const lastReal   = items.filter(t=>!t.isVirtual&&!t.isVirtualAcordo&&running[t.id]!==undefined);
-    const dayBal     = lastReal.length>0 ? running[lastReal[lastReal.length-1].id] : null;
+    const dayBal = lastReal.length ? running[lastReal.sort(F.compare).at(-1).id] : null;
     const isToday    = d===today;
     const balColor   = dayBal===null ? 'var(--text3)' : dayBal<0 ? 'var(--red)' : 'var(--text3)';
 
@@ -3853,7 +3554,7 @@ function renderTxList() {
         const c            = getCat(t.category);
         const isIn         = t.amount>0;
         const isFut        = t.date>today;
-        const showAwt      = isIn&&!t.confirmed;
+        const showAwt      = !isFut && !F.realized(t,today) && !t.isVirtual && !t.isVirtualAcordo;
         const bg           = c.bg||hexToBg(c.color);
         const owner        = t.owner||'me';
         const {me}         = getSplit(t);
@@ -3881,7 +3582,7 @@ function renderTxList() {
         else if (t.recurrence==='installment')   extra=`<span class="tx-status-tag">${t.instCurrent}/${t.instTotal}</span>`;
         else if (S.partner.enabled&&owner!=='me')extra=`<span class="owner-badge ${owner}">${owner==='shared'?'Casal':getPartnerName()}</span>`;
         else if (t.recurrence==='monthly')       extra=`<span class="tx-status-tag">Fixo</span>`;
-        else if (isFut&&!showAwt)                extra=`<span class="tx-status-tag">Futuro</span>`;
+        else if (isFut)                extra=`<span class="tx-status-tag">Futuro</span>`;
 
         // ── Botão de ação ──────────────────────────────────────
         let actionBtn;
@@ -4282,8 +3983,8 @@ function openPayInvoice(cardId,invoiceKey){
     <div style="font-size:11px;color:var(--text3);margin-top:4px">Vence ${dateLabel(inv.dueDate)}</div>`;
   if(S.partner.enabled&&split.partner>0){
   // Projeta saldo dela na data de vencimento
-  const pBalAtDue = inv.dueDate ? partnerBalAtDate(inv.dueDate) : partnerBal();
-  const falta     = split.partner - pBalAtDue;
+  const pBalAtDue = partnerBal();
+  const falta     = split.partner - Math.max(0, pBalAtDue);
   const temSaldo  = falta<=0;
   payInvoiceData.partnerShortage = temSaldo?0:falta;
   payInvoiceData.partnerActual   = temSaldo?split.partner:Math.max(0,pBalAtDue);
@@ -4318,7 +4019,11 @@ function confirmPayInvoice(){
   const paidDate=document.getElementById('payDate').value;
   if(!paidDate){alert('Informe a data!');return;}
   const split=getInvoiceSplit(cardId,invoiceKey);
-  const shortage    = payInvoiceData.partnerShortage||0;
+  if (S.cardInvoicesPaid.some(row => row.cardId === cardId && row.invoiceKey === invoiceKey)) {
+    closeModal('payInvoiceModal'); return;
+  }
+  if (!F.validDate(paidDate) || paidDate > td()) { showToast('Informe uma data de pagamento até hoje.'); return; }
+  const shortage = S.partner.enabled ? Math.max(0, split.partner - Math.max(0, partnerBal())) : split.partner;
   const splitMe     = split.me + shortage;
   const splitPartner= split.partner - shortage;
   const card=S.cards.find(c=>c.id===cardId);
@@ -4426,11 +4131,13 @@ function openAcordoModal(editId){
     document.getElementById('acBank').value=a.bank||'';document.getElementById('acOriginal').value=a.originalAmount||'';
     document.getElementById('acInstallment').value=a.installmentAmount;document.getElementById('acTotal').value=a.totalInstallments;
     document.getElementById('acPaid').value=a.paidInstallments;document.getElementById('acStartDate').value=a.startDate||'';
+    document.getElementById('acPayroll').checked=!!a.withheldInNetSalary;
     document.getElementById('acEditId').value=a.id;document.getElementById('acDeleteBtn').style.display='block';
   } else {
     document.getElementById('acordoModalTitle').textContent='Novo acordo';
     ['acName','acBank','acOriginal','acInstallment','acTotal','acPaid'].forEach(id=>document.getElementById(id).value='');
     document.getElementById('acEmoji').value='🏦';document.getElementById('acStartDate').value=td();
+    document.getElementById('acPayroll').checked=false;
     document.getElementById('acEditId').value='';document.getElementById('acDeleteBtn').style.display='none';
   }
   updateAcordoCalc();openModal('acordoModal');
@@ -4459,12 +4166,13 @@ function saveAcordo(){
   const paid=parseInt(document.getElementById('acPaid').value)||0;
   const startDate=document.getElementById('acStartDate').value;
   const editId=document.getElementById('acEditId').value;
+  const withheldInNetSalary = document.getElementById('acPayroll').checked;
   if(!name||isNaN(inst)||isNaN(tot)){alert('Preencha nome, parcela e total!');return;}
   if(editId){
     const a=S.acordos.find(x=>x.id===editId);if(!a)return;
-    Object.assign(a,{name,emoji,bank,originalAmount:orig,installmentAmount:inst,totalInstallments:tot,paidInstallments:paid,startDate});
+    Object.assign(a,{name,emoji,bank,originalAmount:orig,installmentAmount:inst,totalInstallments:tot,paidInstallments:paid,withheldInNetSalary,startDate});
   } else {
-    S.acordos.push({id:genId(),name,emoji,bank,originalAmount:orig,installmentAmount:inst,totalInstallments:tot,paidInstallments:paid,startDate,createdAt:Date.now()});
+    S.acordos.push({id:genId(),name,emoji,bank,originalAmount:orig,installmentAmount:inst,totalInstallments:tot,paidInstallments:paid,withheldInNetSalary,startDate,createdAt:Date.now()});
   }
   closeModal('acordoModal');sync();renderAcordosPage();showToast(editId?'Acordo atualizado!':'Acordo cadastrado!');
 }
@@ -4481,9 +4189,10 @@ function markAcordoPaid(id){
   if(a.paidInstallments>=a.totalInstallments){showToast('Acordo já quitado! 🎉');return;}
   // Abre modal de data
   const date=prompt(`Data do desconto (AAAA-MM-DD):`, td());
-  if(!date)return;
+  if(!F.validDate(date) || date > td())return;
   a.paidInstallments++;
-  S.transactions.push({
+  if (!a.withheldInNetSalary) S.transactions.push({
+    acordoId: a.id, kind: 'agreement',
     id:genId(),
     desc:`Parcela ${a.name} (${a.paidInstallments}/${a.totalInstallments})`,
     amount:-a.installmentAmount,
@@ -4671,11 +4380,13 @@ function saveInvestMove(){
   const date  =document.getElementById('moveDate').value;
   const notes =document.getElementById('moveNotes').value.trim();
   if(!investId||isNaN(amount)||amount<=0||!date){alert('Preencha valor e data!');return;}
-  S.investMovements.push({id:genId(),investmentId:investId,type:investMoveType,amount,date,notes,createdAt:Date.now()});
+  const investmentMoveId = genId();
+  S.investMovements.push({id:investmentMoveId,investmentId:investId,type:investMoveType,amount,date,notes,createdAt:Date.now()});
   // Lança transação no extrato (aporte sai do saldo, resgate entra)
   const inv=S.investments.find(x=>x.id===investId);
   S.transactions.push({
     id:genId(),
+    investmentMoveId, kind: investMoveType === 'aport' ? 'contribution' : 'withdrawal',
     desc:investMoveType==='aport'?`Aporte: ${inv?.name||'Investimento'}`:`Resgate: ${inv?.name||'Investimento'}`,
     amount:investMoveType==='aport'?-amount:amount,
     date,type:investMoveType==='aport'?'expense':'income',
@@ -4888,7 +4599,7 @@ function runProj(){
   const b=projBal(y,m);
   const r=document.getElementById('projResult');
   r.style.display='block'; r.className='sim-result'+(b<0?' neg-r':'');
-  document.getElementById('projResultVal').textContent=(b<0?'− ':'')+fmt(b);
+  document.getElementById('projResultVal').textContent=fmt(b);
   document.getElementById('projResultLbl').textContent=`saldo em ${MO[m]} ${y}`;
 }
 
@@ -4928,11 +4639,11 @@ function renderCouplePage() {
       <div class="couple-hero-row">
         <div class="couple-bal-box">
           <div class="couple-bal-label">👤 Você</div>
-          <div class="couple-bal-val" style="color:${myBal<0?'var(--red)':'var(--green)'}">${myBal<0?'-':''}${fmt(myBal)}</div>
+          <div class="couple-bal-val" style="color:${myBal<0?'var(--red)':'var(--green)'}">${fmt(myBal)}</div>
         </div>
         <div class="couple-bal-box">
           <div class="couple-bal-label">${getPartnerEmoji()} ${getPartnerName()}</div>
-          <div class="couple-bal-val" style="color:${pBal<0?'var(--red)':'var(--pink)'}">${pBal<0?'-':''}${fmt(pBal)}</div>
+          <div class="couple-bal-val" style="color:${pBal<0?'var(--red)':'var(--pink)'}">${fmt(pBal)}</div>
         </div>
       </div>
       <div style="text-align:center;font-size:13px;color:var(--text2)">
@@ -5035,35 +4746,9 @@ function getFifthBusinessDay(year, month) {
 
 // Projeta saldo da parceira numa data futura
 function partnerBalAtDate(untilDate) {
-  if(!S.partner.enabled) return 0;
-  let b = S.partner.initialBalance||0;
-  // Transações dela até a data
-  allSorted().forEach(t => {
-    if(t.date>untilDate) return;
-    const {partner}=getSplit(t);
-    if(partner===0) return;
-    if(partner>0){if(t.confirmed||t.date<=untilDate) b+=partner;}
-    else b+=partner;
-  });
-  // Salários dela que caem até a data
-  if(S.partner.salaryAmount>0){
-    const [uy,um]=untilDate.split('-').map(Number);
-    const today=td();
-    const [ty,tm]=today.split('-').map(Number);
-    // percorre meses desde o início até untilDate
-    for(let y=ty;y<=uy;y++){
-      const mStart=y===ty?tm:1;
-      const mEnd=y===uy?um:12;
-      for(let m=mStart;m<=mEnd;m++){
-        const payDate=getFifthBusinessDay(y,m);
-        if(payDate&&payDate<=untilDate&&payDate>=today){
-          b+=S.partner.salaryAmount;
-        }
-      }
-    }
-  }
-  return b;
+  return S.partner.enabled ? cashForecast(untilDate, 'partner').end / 100 : 0;
 }
+
 function renderBudgetList() {
   const el=document.getElementById('budgetList');
   if(!el)return;
@@ -5075,7 +4760,7 @@ function renderBudgetList() {
   if(budgeted.length===0){el.innerHTML=`<div style="color:var(--text3);font-size:13px;padding:10px 0">Nenhum limite definido</div>`;return;}
   el.innerHTML=budgeted.map(([catId,limit])=>{
     const cat=getCat(catId);
-    const spent=S.transactions.filter(t=>t.date.startsWith(p)&&t.amount<0&&t.category===catId).reduce((s,t)=>s+Math.abs(getSplit(t).me),0);
+    const spent=F.categorySpend(S, catId, p + '-01', F.monthEnd(p + '-01'), td()) / 100;
     const pct=Math.min(100,(spent/limit)*100);
     const clr=pct>=100?'var(--red)':pct>=75?'var(--orange)':'var(--green)';
     const bg=cat.bg||hexToBg(cat.color);
@@ -5287,7 +4972,7 @@ function renderCalProjBar(projEnd, y, m) {
   projBar.innerHTML = `
     <div>
       <div style="font-size:10px;font-weight:700;color:var(--text3);letter-spacing:1px;text-transform:uppercase">Projeção fim do mês</div>
-      <div style="font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-size:18px;font-weight:700;color:${clr};margin-top:2px">${(projEnd<0?'-':'')+fmt(projEnd)}</div>
+      <div style="font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-size:18px;font-weight:700;color:${clr};margin-top:2px">${fmt(projEnd)}</div>
     </div>
     <div style="font-size:11px;color:var(--text3)">${MO[m]} ${y}</div>`;
 }
