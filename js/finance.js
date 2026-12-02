@@ -184,19 +184,36 @@
       })));
   }
 
+  function plannedOccurrence(anchor, id, occurrence) {
+    return {
+      id, groupId:anchor.groupId, desc:anchor.desc, amount:anchor.amount, type:anchor.type,
+      category:anchor.category, owner:anchor.owner, splitMe:anchor.splitMe, splitPartner:anchor.splitPartner,
+      notes:anchor.notes, impulsive:anchor.impulsive, createdAt:anchor.createdAt,
+      cycleId:anchor.cycleId, nominalDay:anchor.nominalDay, ...occurrence, status:'planned', confirmed:false
+    };
+  }
+
   function monthlyPlannedRows(state, anchor, today, createId) {
     const through = monthEnd(plusMonths(anchor.date,59));
     const all = [...(state.transactions || []),...(state.trash || [])].filter(row => validDate(row.date));
     return monthlyOccurrences(anchor,today,through)
       .filter(occurrence => !all.some(row => (row.groupId && row.groupId === anchor.groupId &&
         monthOf(row) === occurrence.recurrenceMonth) || (anchor.amount > 0 && sameMonthlyReceipt(anchor,occurrence,row))))
-      .map(occurrence => ({
-        id:createId(), groupId:anchor.groupId, desc:anchor.desc, amount:anchor.amount, type:anchor.type,
-        category:anchor.category, owner:anchor.owner, splitMe:anchor.splitMe, splitPartner:anchor.splitPartner,
-        notes:anchor.notes, impulsive:anchor.impulsive, createdAt:anchor.createdAt,
-        cycleId:anchor.cycleId, nominalDay:anchor.nominalDay, advanceWeekends:anchor.advanceWeekends,
-        endDate:anchor.endDate, ...occurrence, recurrence:'monthly', status:'planned', confirmed:false
+      .map(occurrence => plannedOccurrence(anchor,createId(),{
+        ...occurrence, recurrence:'monthly', advanceWeekends:anchor.advanceWeekends, endDate:anchor.endDate
       }));
+  }
+
+  function installmentPlannedRows(anchor,today,createId) {
+    const rows = [];
+    const nominal = anchor.nominalDay || Number(anchor.date.slice(-2));
+    for (let i=anchor.instCurrent+1; i<=anchor.instTotal; i++) {
+      const date = monthlyDate(anchor.date,i-anchor.instCurrent,nominal,anchor.amount>0 && [15,30,31].includes(nominal));
+      if (date >= today) rows.push(plannedOccurrence(anchor,createId(),{
+        date, recurrence:'installment', instCurrent:i, instTotal:anchor.instTotal
+      }));
+    }
+    return rows;
   }
   function salaryEstimates(state, today, until, transactions) {
     const cycles = state.v2?.cycles || [];
@@ -450,7 +467,7 @@
         estimated: entries.filter(row => row.estimated).reduce((sum, row) => sum + row.amountCents, 0) };
     });
   }
-  return { cents, brl, validDate, monthlyDate, monthlyPlannedRows, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
+  return { cents, brl, validDate, monthlyDate, monthlyPlannedRows, installmentPlannedRows, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
     cardInstallments, invoiceEntries, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
     cashWindow, closingBalances, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan, wealthHistory, months };
 });

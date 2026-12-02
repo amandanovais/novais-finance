@@ -256,3 +256,12 @@ test('preencher uma série preserva ocorrências existentes e não recria lança
   assert.equal(rows[0].date,'2027-03-31');
   assert.equal(state.transactions[1].amount,1999);
 });
+
+test('editar um lançamento para parcelas cria as restantes como previstas',()=>{
+  const anchor={id:'purchase',groupId:'group',date:'2026-12-31',amount:-90,
+    type:'expense',instCurrent:2,instTotal:5};
+  const rows=F.installmentPlannedRows(anchor,'2027-01-01',()=>crypto.randomUUID());
+  assert.deepEqual(rows.map(row=>[row.instCurrent,row.date,row.amount,row.status]),[
+    [3,'2027-01-31',-90,'planned'],[4,'2027-02-28',-90,'planned'],[5,'2027-03-31',-90,'planned']
+  ]);
+});

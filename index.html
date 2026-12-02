@@ -2790,8 +2790,8 @@ function openEditModal(id) {
   else if (editModalRec==='monthly')pills[1].classList.add('active');
   else if (editModalRec==='installment')pills[2].classList.add('active');
   document.getElementById('editInstGroup').style.display=editModalRec==='installment'?'block':'none';
-  if (tx.instCurrent) document.getElementById('eInstCur').value=tx.instCurrent;
-  if (tx.instTotal)   document.getElementById('eInstTot').value=tx.instTotal;
+  document.getElementById('eInstCur').value=tx.instCurrent||'';
+  document.getElementById('eInstTot').value=tx.instTotal||'';
 
   renderEditCatPick();
   if (editModalOwner==='shared') updateSplitHint('e');
@@ -2811,6 +2811,13 @@ function saveEdit() {
   const isIncome=editModalType==='income';
   const monthly=editModalRec==='monthly';
   const existingSeries=tx.recurrence==='monthly' && tx.groupId;
+  const existingInstallments=tx.recurrence==='installment' && tx.groupId;
+  const instCurrent = Number(document.getElementById('eInstCur').value || 1);
+  const instTotal = Number(document.getElementById('eInstTot').value || 1);
+  if (editModalRec==='installment' && (!Number.isSafeInteger(instCurrent) || !Number.isSafeInteger(instTotal) ||
+    instCurrent<1 || instTotal<instCurrent || instTotal>600)) {
+    return showToast('Informe a parcela atual e um total válido de até 600 parcelas.');
+  }
   const endDate=monthly ? document.getElementById('eEndDate').value : '';
   if (endDate && endDate<date) return showToast('A data de término precisa ser igual ou posterior à ocorrência.');
   const owner=S.partner.enabled ? editModalOwner : tx.owner||'me';
@@ -2838,8 +2845,8 @@ function saveEdit() {
       S.transactions.push(...F.monthlyPlannedRows(S,tx,today,genId));
     }
   } else if (editModalRec==='installment') {
-    tx.instCurrent=parseInt(document.getElementById('eInstCur').value)||tx.instCurrent;
-    tx.instTotal=parseInt(document.getElementById('eInstTot').value)||tx.instTotal;
+    Object.assign(tx,{instCurrent,instTotal,groupId:existingInstallments || genId()});
+    if (!existingInstallments) S.transactions.push(...F.installmentPlannedRows(tx,today,genId));
   }
   closeModal('editModal');
   sync(); renderAll();

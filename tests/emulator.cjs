@@ -345,6 +345,20 @@ async function main() {
     assert.match(await a.locator('#txList [data-date="2027-02-15"]').innerText(),/1\.500,00/);
     if (process.env.NOVAIS_CAPTURE_DIR) await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-salarios-celular.png'),animations:'disabled'});
 
+    await b.evaluate(()=>firebase.database().ref(dbPath+'/transactions/oneBill').set({
+      id:'oneBill',date:'2027-02-20',desc:'Compra avulsa fictícia',amount:-90,owner:'me',
+      category:'outros',type:'expense',recurrence:'none',status:'planned',confirmed:false
+    }));
+    await a.locator('#txList [data-date="2027-02-20"] .tx-card').click();
+    await a.locator('#detailModal').getByRole('button',{name:'Editar transação'}).click();
+    await a.locator('#editRecToggle').getByText('Parcelas',{exact:true}).click();
+    assert.equal(await a.locator('#eInstTot').inputValue(),'');
+    await a.locator('#eInstCur').fill('1');
+    await a.locator('#eInstTot').fill('3');
+    await a.locator('#editModal').getByRole('button',{name:'Salvar alterações'}).click();
+    await b.waitForFunction(()=>S.transactions.some(row=>row.desc==='Compra avulsa fictícia' &&
+      row.date==='2027-04-20' && row.instCurrent===3 && !row.confirmed));
+
     const unauth = await fetch('http://127.0.0.1:9000/users/'+uid+'.json?ns=demo-novais-default-rtdb');
     assert.equal(unauth.status,401);
     const other = await emulate({});
@@ -353,7 +367,7 @@ async function main() {
     assert.equal(rejected,true);
     assert.deepEqual(errors,[]);
     assert.deepEqual(external,[]);
-    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato, plano da reserva, recorrências salariais e responsividade verificados.');
+    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato, plano da reserva, recorrências salariais, edição de parcelas e responsividade verificados.');
   } finally {
     await browser?.close();
     server.close();
