@@ -305,6 +305,46 @@ async function main() {
     assert.equal(await b.evaluate(()=>curBal()),balance);
     assert.match(await a.locator('#v2ReserveSummary').innerText(),/Já sacado e ainda a devolver\s+R\$\s150,00/);
 
+    // Reproduz uma entrada avulsa que a versão antiga apenas rotulou como mensal.
+    await b.evaluate(()=>firebase.database().ref(dbPath).update({
+      transactions:{ salary31:{id:'salary31',date:'2026-12-31',amount:1980,desc:'Salário fim do mês',
+        owner:'me',category:'salario',type:'income',status:'planned',confirmed:false,recurrence:'monthly'} },
+      v2:{version:1}
+    }));
+    await a.waitForFunction(()=>S.transactions.some(row=>row.id==='salary31'));
+    await a.evaluate(()=>{ S.currentYear=2027; S.currentMonth=0; });
+    await nav.getByRole('button',{name:'Extrato',exact:true}).click();
+    const january = a.locator('#txList [data-date="2027-01-31"]');
+    assert.match(await january.innerText(),/Salário fim do mês\s+Salário\s+Estimado/);
+    assert.equal(await b.evaluate(()=>S.transactions.length),1);
+
+    // Salvar o lançamento existente cria a sequência e preserva o valor e a data de dezembro.
+    await a.evaluate(()=>{ S.currentYear=2026; S.currentMonth=11; renderTxPage(); });
+    await a.locator('#txList [data-date="2026-12-31"] .tx-card').click();
+    await a.locator('#detailModal').getByRole('button',{name:'Editar transação'}).click();
+    await a.locator('#editModal').getByRole('button',{name:'Salvar alterações'}).click();
+    await b.waitForFunction(()=>S.transactions.some(row=>row.date==='2027-02-28' && row.groupId));
+    assert.equal(await b.evaluate(()=>S.transactions.find(row=>row.id==='salary31').date),'2026-12-31');
+
+    // O formulário não deve herdar uma data de término digitada em outro cadastro.
+    await a.evaluate(()=>openAddM());
+    await a.locator('#recToggle').getByText('Mensal',{exact:true}).click();
+    await a.locator('#fEndDate').fill('2026-12-31');
+    await a.locator('#addModal .modal-close').click();
+    await a.evaluate(()=>openAddM());
+    await a.locator('#typeIn').click();
+    await a.locator('#recToggle').getByText('Mensal',{exact:true}).click();
+    assert.equal(await a.locator('#fEndDate').inputValue(),'');
+    await a.locator('#fDesc').fill('Salário dia 15');
+    await a.locator('#fAmount').fill('1500');
+    await a.locator('#fDate').fill('2026-12-15');
+    await a.locator('#addModal').getByRole('button',{name:'Adicionar',exact:true}).click();
+    await b.waitForFunction(()=>S.transactions.some(row=>row.date==='2027-02-15' && row.desc==='Salário dia 15'));
+    await a.evaluate(()=>{ S.currentYear=2027; S.currentMonth=1; renderTxPage(); hideToast(); });
+    assert.match(await a.locator('#txList [data-date="2027-02-28"]').innerText(),/1\.980,00/);
+    assert.match(await a.locator('#txList [data-date="2027-02-15"]').innerText(),/1\.500,00/);
+    if (process.env.NOVAIS_CAPTURE_DIR) await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-salarios-celular.png'),animations:'disabled'});
+
     const unauth = await fetch('http://127.0.0.1:9000/users/'+uid+'.json?ns=demo-novais-default-rtdb');
     assert.equal(unauth.status,401);
     const other = await emulate({});
@@ -313,7 +353,7 @@ async function main() {
     assert.equal(rejected,true);
     assert.deepEqual(errors,[]);
     assert.deepEqual(external,[]);
-    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato, plano da reserva e responsividade verificados.');
+    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato, plano da reserva, recorrências salariais e responsividade verificados.');
   } finally {
     await browser?.close();
     server.close();

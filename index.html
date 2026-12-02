@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261202-reserva"></script>
-<script src="./js/storage.js?v=20261202-reserva"></script>
-<script src="./js/operations.js?v=20261202-reserva"></script>
-<script src="./js/statements.js?v=20261202-reserva"></script>
+<script src="./js/finance.js?v=20261202-recorrencias"></script>
+<script src="./js/storage.js?v=20261202-recorrencias"></script>
+<script src="./js/operations.js?v=20261202-recorrencias"></script>
+<script src="./js/statements.js?v=20261202-recorrencias"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -659,7 +659,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261202-reserva">
+<link rel="stylesheet" href="./v2.css?v=20261202-recorrencias">
 </head>
 <body data-theme="dark">
 
@@ -956,7 +956,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   </div>
 
   <div class="settings-section">
-    <div class="settings-title">🗓️ Dia do salário</div>
+    <div class="settings-title">🗓️ Dia do salário · referência</div>
     <div class="form-row">
       <div class="form-group">
         <label class="form-label">Dia do mês</label>
@@ -968,6 +968,8 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
       </div>
     </div>
     <button class="btn-primary" onclick="saveSalary()">Salvar</button>
+    <p class="recurrence-note">Esta referência também serve para o cálculo de dias de trabalho. Para prever recebimentos, registre uma entrada mensal ou configure os ciclos.</p>
+    <button class="btn-secondary" onclick="V2.panel('Cycle');goPage('Plan')">Configurar ciclos salariais</button>
     <div id="salaryNextInfo" style="margin-top:8px;font-size:12px;color:var(--text3)"></div>
   </div>
 
@@ -1338,6 +1340,8 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   <div class="form-group">
     <label class="form-label">Termina em (opcional)</label>
     <input class="form-input" id="fEndDate" type="date">
+    <label class="recurrence-option" id="fMonthlyEarlyLabel" hidden><input id="fMonthlyEarly" type="checkbox"> Antecipar para sexta se cair no fim de semana</label>
+    <p class="recurrence-note">O dia 31 vira o último dia nos meses mais curtos.</p>
   </div>
 </div>
   <div class="form-group"><label class="form-label">Notas (opcional)</label><textarea class="form-input" id="fNotes" placeholder="Observação..."></textarea></div>
@@ -1389,8 +1393,11 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   <div class="form-group">
     <label class="form-label">Termina em (opcional)</label>
     <input class="form-input" id="eEndDate" type="date">
+    <label class="recurrence-option" id="eMonthlyEarlyLabel" hidden><input id="eMonthlyEarly" type="checkbox"> Antecipar para sexta se cair no fim de semana</label>
+    <p class="recurrence-note">O dia 31 vira o último dia nos meses mais curtos.</p>
   </div>
 </div>
+  <label class="recurrence-option" id="eCompleteMonthlyLabel" hidden><input id="eCompleteMonthly" type="checkbox"> Gerar as próximas ocorrências que faltam</label>
   <div class="form-group"><label class="form-label">Notas</label><textarea class="form-input" id="eNotes"></textarea></div>
   <label><input type="checkbox" id="eImpulse"> Compra por impulso</label>
   <button class="btn-primary" onclick="saveEdit()">💾 Salvar alterações</button>
@@ -2613,6 +2620,7 @@ function runImpact() {
 // ═══════════════════════════════════════════════════════════════
 function setType(t) {
   editType=t;
+  document.getElementById('fMonthlyEarlyLabel').hidden=t!=='income';
   document.getElementById('typeOut').className='type-btn'+(t==='expense'?' act-out':'');
   document.getElementById('typeIn').className ='type-btn'+(t==='income'?' act-in':'');
 }
@@ -2642,6 +2650,8 @@ function openAddM(forceOwner) {
     document.getElementById('ownerGroup').style.display='none';
   }
   document.getElementById('fDate').value=td();
+  document.getElementById('fEndDate').value='';
+  document.getElementById('fMonthlyEarly').checked=false;
   document.getElementById('fDesc').value='';
   document.getElementById('fAmount').value='';
   document.getElementById('fNotes').value='';
@@ -2663,7 +2673,7 @@ function saveTx() {
   const amount= parseFloat(document.getElementById('fAmount').value);
   const date  = document.getElementById('fDate').value;
   const notes = document.getElementById('fNotes').value.trim();
-  if (!desc||isNaN(amount)||!date){alert('Preencha tudo!');return;}
+  if (!desc||!Number.isFinite(amount)||amount<=0||!F.validDate(date)){alert('Informe descrição, valor positivo e data.');return;}
 
   const owner = S.partner.enabled ? editOwner : 'me';
   let splitMe=null, splitPartner=null;
@@ -2701,17 +2711,13 @@ function saveTx() {
       pushTx({id:i===cur?id:genId(),instCurrent:i,date:fd,nominalDay:isPayDay(nominal)?nominal:null,confirmed:fd<=today});
     }
   } else if (editRec==='monthly') {
-  base.groupId=id;
-  const endDate=document.getElementById('fEndDate').value||null;
-  for (let i=0;i<60;i++) {  // máx 5 anos
-    const mn=m+i, yr=y+Math.floor((mn-1)/12), mo=((mn-1)%12)+1;
-    let fd;
-    if(isIncome&&isPayDay(nominal)){fd=makeAdjustedDate(yr,mo-1,nominal).date;}
-    else{const last=new Date(yr,mo,0).getDate();fd=`${yr}-${String(mo).padStart(2,'0')}-${String(Math.min(nominal,last)).padStart(2,'0')}`;}
-    if(endDate&&fd>endDate) break;  // ← para aqui
-    pushTx({id:i===0?id:genId(),date:fd,nominalDay:isPayDay(nominal)?nominal:null,confirmed:fd<=today});
-  }
-   } else {
+    const endDate=document.getElementById('fEndDate').value;
+    if (endDate && endDate<date) return showToast('A data de término precisa ser igual ou posterior à primeira ocorrência.');
+    Object.assign(base,{groupId:id,nominalDay:nominal,recurrenceMonth:date.slice(0,7),endDate:endDate||null,
+      advanceWeekends:isIncome && document.getElementById('fMonthlyEarly').checked});
+    const planned=F.monthlyPlannedRows(S,base,today,genId);
+    S.transactions.push(base,...planned);
+  } else {
     base.nominalDay=isPayDay(nominal)?nominal:null;
     S.transactions.push(base);
   }
@@ -2725,6 +2731,7 @@ function saveTx() {
 // ═══════════════════════════════════════════════════════════════
 function setEditType(t) {
   editModalType=t;
+  document.getElementById('eMonthlyEarlyLabel').hidden=t!=='income';
   document.getElementById('editTypeOut').className='type-btn'+(t==='expense'?' act-out':'');
   document.getElementById('editTypeIn').className ='type-btn'+(t==='income'?' act-in':'');
 }
@@ -2734,6 +2741,8 @@ function setEditRec(r,el) {
   el.classList.add('active');
   document.getElementById('editInstGroup').style.display=r==='installment'?'block':'none';
   document.getElementById('editEndDateGroup').style.display=r==='monthly'?'block':'none';
+  const tx=S.transactions.find(row=>row.id===editModalId);
+  document.getElementById('eCompleteMonthlyLabel').hidden=!(r==='monthly' && tx?.groupId && tx.recurrence==='monthly');
 }
 function renderEditCatPick() {
   document.getElementById('editCatPicker').innerHTML = getAllCats().map(c=>{
@@ -2771,6 +2780,9 @@ function openEditModal(id) {
   document.getElementById('eSplitMe').value     = tx.splitMe??50;
   document.getElementById('eSplitPartner').value= tx.splitPartner??50;
   document.getElementById('eEndDate').value=tx.endDate||'';
+  document.getElementById('eMonthlyEarly').checked=tx.advanceWeekends ?? (tx.amount>0 && tx.recurrence==='monthly' && !!tx.groupId && isPayDay(tx.nominalDay));
+  document.getElementById('eCompleteMonthly').checked=false;
+  document.getElementById('eCompleteMonthlyLabel').hidden=!(editModalRec==='monthly' && tx.groupId);
   document.getElementById('editEndDateGroup').style.display=editModalRec==='monthly'?'block':'none';
   document.querySelectorAll('#editRecToggle .rec-pill').forEach(p=>p.classList.remove('active'));
   const pills=document.querySelectorAll('#editRecToggle .rec-pill');
@@ -2793,40 +2805,42 @@ function saveEdit() {
   const amount= parseFloat(document.getElementById('eAmount').value);
   const date  = document.getElementById('eDate').value;
   const notes = document.getElementById('eNotes').value.trim();
-  if (!desc||isNaN(amount)||!date){alert('Preencha tudo!');return;}
+  if (!desc||!Number.isFinite(amount)||amount<=0||!F.validDate(date)){alert('Informe descrição, valor positivo e data.');return;}
 
-  const today    = td();
-  const isIncome = editModalType==='income';
-  tx.lastEdit={desc:tx.desc,amount:tx.amount,date:tx.date,category:tx.category,type:tx.type,editedAt:Date.now()};
-  tx.desc      = desc;
-  tx.amount    = isIncome ? Math.abs(amount) : -Math.abs(amount);
-  tx.date      = date;
-  tx.type      = editModalType;
-  tx.category  = editModalCat;
-  tx.recurrence= editModalRec;
-   if(editModalRec==='monthly'){
-     tx.endDate=document.getElementById('eEndDate').value||null;
-   }
-
-
-  tx.notes = notes;
-  tx.impulsive=document.getElementById('eImpulse').checked;
-  tx.owner     = S.partner.enabled ? editModalOwner : 'me';
-
-  if (tx.owner==='shared') {
-    const sm=parseFloat(document.getElementById('eSplitMe').value)||0;
-    const sp=parseFloat(document.getElementById('eSplitPartner').value)||0;
-    if (sm+sp!==100){alert('A soma das partes deve ser 100%!');return;}
-    tx.splitMe=sm; tx.splitPartner=sp;
-  } else { tx.splitMe=null; tx.splitPartner=null; }
-
-  if (editModalRec==='installment') {
-    tx.instCurrent=parseInt(document.getElementById('eInstCur').value)||tx.instCurrent;
-    tx.instTotal  =parseInt(document.getElementById('eInstTot').value)||tx.instTotal;
+  const today=td();
+  const isIncome=editModalType==='income';
+  const monthly=editModalRec==='monthly';
+  const existingSeries=tx.recurrence==='monthly' && tx.groupId;
+  const endDate=monthly ? document.getElementById('eEndDate').value : '';
+  if (endDate && endDate<date) return showToast('A data de término precisa ser igual ou posterior à ocorrência.');
+  const owner=S.partner.enabled ? editModalOwner : tx.owner||'me';
+  const splitMe=owner==='shared' ? Number(document.getElementById('eSplitMe').value) : null;
+  const splitPartner=owner==='shared' ? Number(document.getElementById('eSplitPartner').value) : null;
+  if (owner==='shared' && (splitMe+splitPartner!==100 || splitMe<0 || splitPartner<0)) {
+    alert('A soma das partes deve ser 100%!');
+    return;
   }
+
+  const sameDate=tx.date===date;
+  const day=Number(date.slice(-2));
+  const nominalDay=monthly ? (sameDate && tx.nominalDay ? tx.nominalDay : day) : (isIncome && isPayDay(day) ? day : null);
+  const lastEdit={desc:tx.desc,amount:tx.amount,date:tx.date,category:tx.category,type:tx.type,editedAt:Date.now()};
+  Object.assign(tx,{lastEdit,desc,amount:isIncome?Math.abs(amount):-Math.abs(amount),date,type:editModalType,
+    category:editModalCat,recurrence:editModalRec,notes,owner,splitMe,splitPartner,nominalDay,
+    impulsive:document.getElementById('eImpulse').checked});
   if (date>today) { tx.confirmed=false; tx.status='planned'; }
-  const [,,d]=date.split('-').map(Number);
-  if (isIncome&&isPayDay(d)) tx.nominalDay=d;
+
+  if (monthly) {
+    Object.assign(tx,{groupId:existingSeries || genId(),endDate:endDate||null,
+      recurrenceMonth:(sameDate && tx.recurrenceMonth) || date.slice(0,7),
+      advanceWeekends:isIncome && document.getElementById('eMonthlyEarly').checked});
+    if (!existingSeries || document.getElementById('eCompleteMonthly').checked) {
+      S.transactions.push(...F.monthlyPlannedRows(S,tx,today,genId));
+    }
+  } else if (editModalRec==='installment') {
+    tx.instCurrent=parseInt(document.getElementById('eInstCur').value)||tx.instCurrent;
+    tx.instTotal=parseInt(document.getElementById('eInstTot').value)||tx.instTotal;
+  }
   closeModal('editModal');
   sync(); renderAll();
   showToast(`"${desc}" atualizado!`);
@@ -2971,7 +2985,7 @@ function openDetail(id) {
     const [,,ad]=tx.date.split('-').map(Number);
     if (ad!==tx.nominalDay) {
       const dn=WEEKDAYS_PT[new Date(...tx.date.split('-').map((v,i)=>i===1?v-1:+v)).getDay()];
-      h+=`<div style="padding:12px;background:var(--purple-bg);border-radius:10px;margin-bottom:12px;font-size:12px;color:var(--purple2)">📅 Originalmente dia ${tx.nominalDay} — antecipado para dia ${ad} (${dn})</div>`;
+      h+=`<div style="padding:12px;background:var(--purple-bg);border-radius:10px;margin-bottom:12px;font-size:12px;color:var(--purple2)">📅 Originalmente dia ${tx.nominalDay} — ajustado para dia ${ad} (${dn})</div>`;
     }
   }
   if (tx.recurrence==='installment') h+=`<div style="padding:12px;background:var(--purple-bg);border-radius:10px;margin-bottom:12px;font-size:13px"><strong>🗓️ Parcela ${tx.instCurrent}/${tx.instTotal}</strong></div>`;
@@ -3715,8 +3729,9 @@ function acordoVirtualAction(id){
 function renderTxList() {
   const p      = pfx(S.currentYear,S.currentMonth);
   const search = document.getElementById('searchInput').value.toLowerCase().trim();
-  let txs      = S.transactions.filter(t=>F.validDate(t.date) && t.date.startsWith(p));
-  const today  = td();
+  const forecast = cashForecast(F.monthEnd(p + '-01'));
+  let txs = [...S.transactions,...forecast.estimatedReceipts].filter(t=>F.validDate(t.date) && t.date.startsWith(p));
+  const today = td();
 
   if (S.txView==='expenses') txs=txs.filter(t=>t.amount<0);
   if (S.txView==='income')   txs=txs.filter(t=>t.amount>0);
@@ -3748,7 +3763,6 @@ function renderTxList() {
   const days={};
   txs.forEach(t=>{ (days[t.date]=days[t.date]||[]).push(t); });
 
-  const forecast = cashForecast(F.monthEnd(p + '-01'));
   const closing = F.closingBalances(forecast, Object.keys(days));
   const running = forecast.running;
   const showRun = !!S.extrato; // modo extrato (Config): saldo corrente por linha
@@ -3769,7 +3783,7 @@ function renderTxList() {
         const c            = getCat(t.category);
         const isIn         = t.amount>0;
         const isFut        = t.date>today;
-        const showAwt      = !isFut && !F.realized(t,today) && !t.isVirtual && !t.isVirtualAcordo;
+        const showAwt      = !isFut && !F.realized(t,today) && !t.isVirtual && !t.isVirtualAcordo && !t.estimated;
         const bg           = c.bg||hexToBg(c.color);
         const owner        = t.owner||'me';
         const {me}         = getSplit(t);
@@ -3791,7 +3805,8 @@ function renderTxList() {
 
         // ── Badge secundário: no máximo 1 (o resto fica no detalhe)
         let extra='';
-        if (isVirt&&!isCoverage)                 extra=`<span class="tx-status-tag">Fatura</span>`;
+        if (t.estimated)                         extra='<span class="tx-status-tag">Estimado</span>';
+        else if (isVirt&&!isCoverage)                 extra=`<span class="tx-status-tag">Fatura</span>`;
         else if (isCoverage)                     extra=`<span class="tx-status-tag">Cobertura</span>`;
         else if (isVirtAcordo)                   extra=`<span class="tx-status-tag">Acordo</span>`;
         else if (t.recurrence==='installment')   extra=`<span class="tx-status-tag">${t.instCurrent}/${t.instTotal}</span>`;
@@ -3802,7 +3817,9 @@ function renderTxList() {
 
         // ── Botão de ação ──────────────────────────────────────
         let actionBtn;
-        if (isVirtAcordo) {
+        if (t.estimated) {
+          actionBtn='';
+        } else if (isVirtAcordo) {
           actionBtn=`<div class="tx-edit-btn" onclick="event.stopPropagation();acordoVirtualAction('${t.acordoId}')">🤝</div>`;
         } else if (isVirt) {
           actionBtn=`<div class="tx-edit-btn" onclick="event.stopPropagation();selectCard('${t.cardId}');goPage('Cards')">💳</div>`;
@@ -3812,7 +3829,7 @@ function renderTxList() {
           actionBtn=`<div class="tx-edit-btn tx-edit-hover" onclick="event.stopPropagation();openEditModal('${t.id}')">✏️</div>`;
         }
 
-        return `<div class="${cls}" onclick="${isVirt||isVirtAcordo?'':`openDetail('${t.id}')`}" style="cursor:${isVirt||isVirtAcordo?'default':'pointer'}">
+        return `<div class="${cls}" onclick="${isVirt||isVirtAcordo||t.estimated?'':`openDetail('${t.id}')`}" style="cursor:${isVirt||isVirtAcordo||t.estimated?'default':'pointer'}">
           <div class="tx-cat-dot" style="background:${htmlText(bg)}">${htmlText(c.emoji)}</div>
           <div class="tx-mid">
             <div class="tx-desc">${htmlText(t.desc)}</div>
@@ -5318,6 +5335,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261202-reserva"></script>
+<script src="./js/workspace.js?v=20261202-recorrencias"></script>
 </body>
 </html>
