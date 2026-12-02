@@ -184,6 +184,9 @@ async function main() {
         item('income','Próximo recebimento','2026-12-15',3862.60,'planned','salario'),
         item('commitment','Compromisso do mês','2026-12-15',-4869.65),
         item('extraIncome','Recebimento adicional','2026-12-26',3667.95),
+        item('extraBill','Conta de dezembro','2026-12-30',-1530),
+        item('lastIncome','Recebimento de fim de mês','2026-12-31',1980),
+        item('lastBill','Despesa de fim de mês','2026-12-31',-450),
         item('futureExpense','Reforma planejada','2027-03-18',-30080.70)
       ];
       await firebase.database().ref(dbPath).update({
@@ -233,6 +236,26 @@ async function main() {
       await b.screenshot({path:resolve(dir,'novais-inicio-tema-claro.png'),animations:'disabled'});
     }
 
+    await a.evaluate(()=>{ S.currentYear=2026; S.currentMonth=11; });
+    await nav.getByRole('button',{name:'Extrato',exact:true}).click();
+    const lastDay = a.locator('#txList [data-date="2026-12-31"]');
+    const heading = lastDay.locator('.day-totals');
+    assert.match(await heading.innerText(),/Saldo previsto no fim do dia\s+R\$\s460,90/);
+    const salaryLine = lastDay.locator('.tx-card').filter({hasText:'Recebimento de fim de mês'});
+    const billLine = lastDay.locator('.tx-card').filter({hasText:'Despesa de fim de mês'});
+    assert.match(await salaryLine.locator('.tx-val').innerText(),/\+R\$\s1\.980,00/);
+    assert.match(await billLine.locator('.tx-val').innerText(),/-R\$\s450,00/);
+    assert.match(await a.locator('#txList [data-date="2026-12-02"] .day-totals').innerText(),/Saldo no fim do dia\s+R\$\s4\.042,63/);
+    assert.equal(await lastDay.locator('.tx-card').count(),2);
+    await a.locator('#pageTx .tab-pill').filter({hasText:/^Entradas$/}).click();
+    assert.equal(await lastDay.locator('.tx-card').count(),1);
+    assert.match(await heading.innerText(),/460,90/);
+    await a.locator('#pageTx .tab-pill').filter({hasText:/^Todos$/}).click();
+    if (process.env.NOVAIS_CAPTURE_DIR) {
+      await a.getByRole('button',{name:'Alternar tema'}).click();
+      await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-extrato-celular.png'),animations:'disabled'});
+    }
+
     const unauth = await fetch('http://127.0.0.1:9000/users/'+uid+'.json?ns=demo-novais-default-rtdb');
     assert.equal(unauth.status,401);
     const other = await emulate({});
@@ -241,7 +264,7 @@ async function main() {
     assert.equal(rejected,true);
     assert.deepEqual(errors,[]);
     assert.deepEqual(external,[]);
-    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa e responsividade verificados.');
+    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato e responsividade verificados.');
   } finally {
     await browser?.close();
     server.close();

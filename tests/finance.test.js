@@ -128,3 +128,25 @@ test('lançamento vinculado a fatura sem marca de baixa reduz a obrigação virt
   state.transactions[0].amount = -300;
   assert.equal(F.invoiceEntries(state).length,0);
 });
+
+test('saldo no cabeçalho fecha cada dia com todas as movimentações da conta', () => {
+  const date = '2026-12-02';
+  const state = { initialBalance:1000, transactions:[
+    tx('previous','2026-11-28',250,{confirmed:true}),
+    tx('posted','2026-12-01',-42.50,{confirmed:true}),
+    tx('overdue','2026-12-01',-50,{status:'planned'}),
+    tx('today','2026-12-02',25,{confirmed:true}),
+    tx('bills','2026-12-29',-910,{status:'planned'}),
+    tx('receive','2026-12-31',1980,{status:'planned'}),
+    tx('spend','2026-12-31',-197.50,{status:'planned'}),
+    tx('partner','2026-12-31',300,{owner:'partner',status:'planned'})
+  ] };
+  const forecast = F.ledger(state,date,'2026-12-31');
+  const days = F.closingBalances(forecast,['2026-12-31','2026-12-01','2026-12-02','2026-12-29']);
+  assert.deepEqual(days.get('2026-12-01'),{balance:120750,projected:false});
+  assert.deepEqual(days.get('2026-12-02'),{balance:118250,projected:true});
+  assert.deepEqual(days.get('2026-12-29'),{balance:27250,projected:true});
+  assert.deepEqual(days.get('2026-12-31'),{balance:205500,projected:true});
+  // Um filtro pode ocultar datas e linhas. O cálculo continua usando o fluxo inteiro.
+  assert.deepEqual(F.closingBalances(forecast,['2026-12-31']).get('2026-12-31'),days.get('2026-12-31'));
+});
