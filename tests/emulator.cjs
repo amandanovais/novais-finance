@@ -272,7 +272,7 @@ async function main() {
     await nav.getByRole('button',{name:'Mais',exact:true}).click();
     await a.getByRole('button',{name:'Investimentos',exact:true}).click();
     await a.getByRole('button',{name:'Abrir plano da reserva'}).click();
-    const schedule = a.locator('#v2ReserveSteps .workspace-list');
+    const schedule = a.locator('#v2ReserveSteps > .workspace-list');
     assert.match(await schedule.innerText(),/4 Dez 2026.*Saque sugerido\s+R\$\s150,00/s);
     assert.match(await schedule.innerText(),/5 Dez 2026.*Devolução sugerida\s+R\$\s150,00/s);
     assert.equal(await b.evaluate(()=>S.investMovements.length),0);
@@ -402,6 +402,45 @@ async function main() {
     assert.match(await a.locator('#v2CashRows').innerText(),/Salário dia 15/);
     assert.deepEqual(await themeColors(a),['#f7f4eb','#126448','#794676','#a21f3f','#784c12']);
 
+    await nav.getByRole('button',{name:'Mais',exact:true}).click();
+    await a.getByRole('button',{name:'Plano da reserva',exact:true}).click();
+    const weeklyForm = a.locator('#v2WeeklyLivingForm');
+    assert.equal(await weeklyForm.locator('input[name=amount]').inputValue(),'200');
+    assert.equal(await b.evaluate(()=>S.v2.weeklyLivingCents),undefined);
+    await weeklyForm.getByRole('button',{name:'Salvar verba semanal'}).click();
+    await b.waitForFunction(()=>S.v2.weeklyLivingCents===20000);
+    assert.match(await a.locator('#v2WeeklyLivingStatus').innerText(),/200,00 por semana/);
+    await a.getByRole('button',{name:'Planejar gastos de viagem'}).click();
+    const tripForm = a.locator('#v2TripForm');
+    assert.equal(await tripForm.locator('input[name=days]').inputValue(),'5');
+    assert.equal(await tripForm.locator('input[name=daily]').inputValue(),'200');
+    await tripForm.locator('input[name=name]').fill('Viagem de janeiro');
+    await tripForm.locator('input[name=month]').fill('2027-01');
+    assert.match(await tripForm.locator('#v2TripBudgetPreview').innerText(),/1\.000,00.*início do mês/);
+    await tripForm.getByRole('button',{name:'Salvar viagem'}).click();
+    await b.waitForFunction(()=>S.v2.trips?.some(row=>row.name==='Viagem de janeiro'));
+    const projectedTrip = () => b.evaluate(()=>cashForecast('2027-01-31').entries
+      .filter(row=>row.isVirtualTravel && row.desc.startsWith('Viagem de janeiro'))
+      .map(row=>[row.date,row.amountCents]));
+    assert.deepEqual(await projectedTrip(),[['2027-01-01',-100000]]);
+    const tripCard = a.locator('#v2Trips .workspace-list > li').filter({hasText:'Viagem de janeiro'});
+    if (process.env.NOVAIS_CAPTURE_DIR) {
+      await tripCard.scrollIntoViewIfNeeded();
+      await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-viagem-celular.png'),animations:'disabled'});
+    }
+    await tripCard.getByRole('button',{name:'Editar viagem'}).click();
+    await tripForm.locator('input[name=date]').fill('2027-01-11');
+    await tripForm.getByRole('button',{name:'Salvar viagem'}).click();
+    await b.waitForFunction(()=>S.v2.trips?.some(row=>row.name==='Viagem de janeiro' && row.date==='2027-01-11'));
+    assert.deepEqual(await projectedTrip(),[
+      ['2027-01-11',-20000],['2027-01-12',-20000],['2027-01-13',-20000],['2027-01-14',-20000],['2027-01-15',-20000]
+    ]);
+    await a.getByRole('button',{name:'Abrir plano da reserva',exact:true}).click();
+    assert.match(await a.locator('#v2ReserveSteps').innerText(),/200,00 por semana.*provisões de viagem/);
+    if (process.env.NOVAIS_CAPTURE_DIR) {
+      await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-reserva-orcamento-celular.png'),animations:'disabled'});
+    }
+
     const unauth = await fetch('http://127.0.0.1:9000/users/'+uid+'.json?ns=demo-novais-default-rtdb');
     assert.equal(unauth.status,401);
     const other = await emulate({});
@@ -410,7 +449,7 @@ async function main() {
     assert.equal(rejected,true);
     assert.deepEqual(errors,[]);
     assert.deepEqual(external,[]);
-    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato, plano da reserva, recorrências salariais, edição de parcelas, resumo mensal, filtros, paleta por área e responsividade verificados.');
+    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato, plano da reserva, recorrências salariais, edição de parcelas, resumo mensal, filtros, verba semanal, viagens e responsividade verificados.');
   } finally {
     await browser?.close();
     server.close();

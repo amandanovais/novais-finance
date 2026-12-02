@@ -306,3 +306,53 @@ test('resumo histórico ignora despesas em aberto deslocadas para hoje',()=>{
   const current=F.statementMonth(F.ledger(state,'2026-12-02','2026-12-31'),'2026-12');
   assert.equal(current.planned.outgoing,6600);
 });
+
+test('verba semanal desconta mercado já pago, compra no cartão e lançamento previsto',()=>{
+  const now='2026-12-09';
+  const state = {initialBalance:400, v2:{weeklyLivingCents:20000},
+    cards:[{id:'card',name:'Cartão',closingDay:20,dueDay:5}],
+    cardPurchases:[{id:'grocery',cardId:'card',category:'alimentacao',date:'2026-12-08',amount:20}],
+    transactions:[
+      tx('groceries','2026-12-07',-50,{category:'alimentacao',confirmed:true}),
+      tx('transport','2026-12-11',-30,{category:'transporte',status:'planned'}),
+      tx('fixed','2026-12-11',-60,{category:'transporte',recurrence:'monthly',status:'planned'})
+    ]};
+  const forecast=F.ledger(state,now,'2026-12-14');
+  assert.deepEqual(forecast.entries.filter(row=>row.isVirtualLiving).map(row=>[row.date,row.amountCents]),
+    [['2026-12-09',-10000],['2026-12-14',-20000]]);
+  assert.equal(forecast.current,35000);
+  assert.ok(forecast.entries.some(row=>row.id==='fixed' && row.amountCents===-6000));
+});
+
+test('viagem de cinco dias a R$ 200 totaliza R$ 1.000 e mantém os gastos vinculados uma vez',()=>{
+  const base={id:'trip',name:'Viagem',date:'2027-01-14',days:5,dailyBudgetCents:20000,amountCents:100000,projectBudget:true};
+  const state={initialBalance:1500,v2:{trips:[base]}};
+  assert.deepEqual(F.ledger(state,'2026-12-31','2027-01-31').entries.filter(row=>row.isVirtualTravel).map(row=>[row.date,row.amountCents]),[
+    ['2027-01-14',-20000],['2027-01-15',-20000],['2027-01-16',-20000],['2027-01-17',-20000],['2027-01-18',-20000]
+  ]);
+  const provisional={...base,date:null,month:'2027-01',items:[
+    {id:'hotel',name:'Hotel',date:'2027-01-14',amountCents:30000},
+    {id:'meal',name:'Alimentação',date:'2027-01-15',amountCents:20000,paid:true,transactionId:'meal-tx'}
+  ]};
+  state.v2.trips=[provisional];
+  const rows=F.ledger(state,'2026-12-31','2027-01-31').entries.filter(row=>row.isVirtualTravel);
+  assert.deepEqual(rows.map(row=>[row.date,row.amountCents]),[['2027-01-01',-50000],['2027-01-14',-30000]]);
+  assert.equal(F.tripBudgetProvisions(state,provisional,'2027-02-01').length,0);
+});
+
+test('devolução da reserva respeita verba semanal e provisão da viagem nos meses seguintes',()=>{
+  const now='2026-12-07';
+  const state={initialBalance:100,investments:[{id:'reserve',amount:3000,isReserve:true}],
+    v2:{weeklyLivingCents:20000,trips:[{id:'trip',name:'Viagem',month:'2027-01',days:5,
+      amountCents:100000,projectBudget:true}]},
+    transactions:[
+      tx('dec-income','2026-12-15',1500,{status:'planned'}),
+      tx('jan-income','2027-01-15',1700,{status:'planned'})
+    ]};
+  const plan=F.reservePlan(state,now,'2027-01-15');
+  assert.equal(plan.tripBudget,100000);
+  const repayments=plan.steps.filter(row=>row.type==='repay');
+  assert.ok(repayments.every(row=>row.date>='2027-01-15'));
+  assert.ok(repayments.length>0);
+  assert.equal(plan.remaining,0);
+});

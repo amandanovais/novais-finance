@@ -15,7 +15,7 @@
     investmentMove: ['owner', 'investmentId', 'movement', 'desc', 'amountCents', 'date', 'reserveRepayment'],
     createBudget: ['category', 'amountCents', 'period', 'thresholds'],
     createGoal: ['desc', 'amountCents', 'date', 'owner'],
-    updatePlan: ['marginCents', 'weeklyCapCents', 'reserveCents', 'cycle']
+    updatePlan: ['marginCents', 'weeklyCapCents', 'weeklyLivingCents', 'reserveCents', 'cycle']
   };
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
   const key = value => Store.safeId(value);
@@ -34,7 +34,7 @@
   const lifecycle = ['planned', 'realized'];
   const domain = ['transactions', 'cardPurchases', 'cardInvoicesPaid', 'investMovements', 'budgets', 'objectives'];
   const idFields = ['transactions', 'cardPurchases', 'investMovements', 'objectives'];
-  const planFields = ['marginCents', 'weeklyCapCents', 'reserveCents', 'cycles', 'envelopes', 'reconciliations', 'trips'];
+  const planFields = ['marginCents', 'weeklyCapCents', 'weeklyLivingCents', 'reserveCents', 'cycles', 'envelopes', 'reconciliations', 'trips'];
 
   function canonical(value) {
     if (value == null || typeof value !== 'object') return JSON.stringify(value);
@@ -221,10 +221,10 @@
         monthlyAmount: 0, deadline: op.date || '', owner, color: '#7c4dff', emoji: '◎' });
       describe('Meta', op.desc, op.amountCents, op.date);
     } else if (op.type === 'updatePlan') {
-      for (const field of ['marginCents','weeklyCapCents','reserveCents']) if (present(op, field)) {
+      for (const field of ['marginCents','weeklyCapCents','weeklyLivingCents','reserveCents']) if (present(op, field)) {
         assert(money(op[field], 0), 'Limite de planejamento inválido.');
         state.v2[field] = op[field];
-        describe({ marginCents:'Margem de segurança', weeklyCapCents:'Limite semanal', reserveCents:'Reserva mínima' }[field], '', op[field]);
+        describe({ marginCents:'Margem de segurança', weeklyCapCents:'Limite semanal', weeklyLivingCents:'Verba semanal do dia a dia', reserveCents:'Reserva mínima' }[field], '', op[field]);
       }
       if (op.cycle) {
         const c = op.cycle;

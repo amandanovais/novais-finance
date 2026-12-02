@@ -149,7 +149,7 @@
       } else if (!same(state[name], source[name])) conflicts.push(name);
     }
     if (isObject(source.v2)) {
-      for (const key of ['marginCents','weeklyCapCents','reserveCents','cycles','envelopes','trips','wishes','reconciliations','dueOverrides','joint','shortcuts']) {
+      for (const key of ['marginCents','weeklyCapCents','weeklyLivingCents','reserveCents','cycles','envelopes','trips','wishes','reconciliations','dueOverrides','joint','shortcuts']) {
         const data = source.v2[key];
         if (data == null) continue;
         if (key.endsWith('Cents') && (!Number.isSafeInteger(data) || data < 0 || data > 1e11))

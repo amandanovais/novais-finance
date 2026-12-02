@@ -269,6 +269,67 @@
     }
     return { through, end, lowest, lowestDate, outflow, inflow, needed: Math.max(0, -lowest) };
   }
+  const livingCategories = new Set(['alimentacao','restaurantes','delivery','transporte','lazer','compras']);
+  const weekStart = date => plusDays(date,-((new Date(day(date)).getUTCDay()+6)%7));
+  function livingProvisions(state,today,until,recorded) {
+    const limit = state.v2?.weeklyLivingCents;
+    if (!Number.isSafeInteger(limit) || limit <= 0 || until<today) return [];
+    const tripItems = (state.v2?.trips || []).flatMap(trip=>trip.items || []);
+    const tripTransactions = new Set(tripItems.filter(row=>row.transactionId).map(row=>String(row.transactionId)));
+    const tripPurchases = new Set(tripItems.filter(row=>row.purchaseId).map(row=>String(row.purchaseId)));
+    const spent = new Map();
+    const addSpend = (date,amount) => {
+      const week = weekStart(date);
+      spent.set(week,(spent.get(week)||0)+amount);
+    };
+    for (const row of recorded) {
+      if (!livingCategories.has(row.category) || !['expense','refund'].includes(kind(row)) ||
+        ['monthly','installment'].includes(row.recurrence) || tripTransactions.has(String(row.id))) continue;
+      addSpend(row.date,-unit(row,'me'));
+    }
+    const cardIds = new Set((state.cards || []).map(row=>String(row.id)));
+    for (const row of state.cardPurchases || []) {
+      if (validDate(row.date) && cardIds.has(String(row.cardId)) &&
+        livingCategories.has(row.category) && !row.subscription && !tripPurchases.has(String(row.id))) {
+        addSpend(row.date,unit(row,'me'));
+      }
+    }
+
+    const result = [];
+    for (let week=weekStart(today); week<=until; week=plusDays(week,7)) {
+      const amount = limit-Math.max(0,spent.get(week)||0);
+      if (amount>0) result.push({id:'living_'+week,desc:'Verba semanal para o dia a dia',
+        date:week<today?today:week, amount:-amount/100, owner:'me',kind:'living',category:'outros',
+        status:'planned', isVirtualLiving:true});
+    }
+    return result;
+  }
+
+  function tripBudgetProvisions(state,trip,today) {
+    if (trip.projectBudget!==true || !Number.isSafeInteger(trip.amountCents) || trip.amountCents<=0) return [];
+    const date = validDate(trip.date) ? trip.date : null;
+    const month = date ? date.slice(0,7) : trip.month;
+    if (!month || !validDate(month+'-01')) return [];
+    const purchases = new Map((state.cardPurchases || []).map(row=>[String(row.id),row]));
+    const assigned = (trip.items||[]).reduce((total,item)=>{
+      const purchase=purchases.get(String(item.purchaseId));
+      return total+Math.max(0,purchase ? cents(purchase.amount) : Number(item.amountCents)||0);
+    },0);
+    const remainder = trip.amountCents-assigned;
+    if (remainder<=0) return [];
+    const length = Number.isInteger(trip.days) ? Math.min(90,Math.max(1,trip.days)) : 1;
+    const first = date || month+'-01';
+    const last = date ? plusDays(first,length-1) : monthEnd(first);
+    if (last<today) return [];
+    const start=first<today?today:first;
+    const remainingDays = date ? daysBetween(start,last)+1 : 1;
+    return Array.from({length:remainingDays},(_,i)=>({
+      id:'travel_budget_'+trip.id+'_'+(date ? daysBetween(first,start)+i : month),
+      desc:trip.name+' · dinheiro previsto para a viagem',
+      date:plusDays(start,i),amount:-installment(remainder,remainingDays,i+1)/100,
+      owner:trip.owner||'me',kind:'travel',category:'viagens',status:'planned',isVirtualTravel:true
+    })).filter(row=>row.amount<0);
+  }
   function ledger(state, today, until, { scope = 'me', moves = {}, extra = [], estimates = true } = {}) {
     const recorded = [...(state.transactions || []), ...extra].filter(row => validDate(row.date)).sort(compare);
     const actual = recorded.filter(row => realized(row, today));
@@ -285,9 +346,11 @@
       id: 'trip_' + item.id, desc: trip.name + ' · ' + item.name, amount: -item.amountCents / 100,
       date: item.date, owner: trip.owner || 'me', kind: 'travel', status: 'planned', isVirtualTravel:true
     })));
+    const travelBudget = (state.v2?.trips || []).flatMap(trip=>tripBudgetProvisions(state,trip,today));
+    const living = livingProvisions(state,today,until,recorded);
     const optional = estimates ? estimatedReceipts(state,today,until,recorded) : [];
     const projectedRows = [...recorded.filter(row => !realized(row, today)), ...invoiceEntries(state),
-      ...agreements(state), ...optional, ...travel]
+      ...agreements(state), ...optional, ...travel, ...travelBudget, ...living]
       .filter(row => validDate(row.date))
       .map(row => {
         const scheduledDate = moves[row.id] || state.v2?.dueOverrides?.[row.id] || row.date;
@@ -457,7 +520,8 @@
       previousGap = gap;
     }
     return { reserve, floor, available:Math.max(0,reserve-floor), pending, withdrawn, repaid,
-      uncovered, remaining:debt, history, steps, reconciliationPending };
+      uncovered, remaining:debt, history, steps, reconciliationPending,
+      tripBudget:-cash.entries.filter(row=>row.isVirtualTravel).reduce((sum,row)=>sum+row.amountCents,0) };
   }
   function wealthHistory(state, today, scope = 'me', count = 6) {
     return Array.from({length:count},(_,i) => {
@@ -487,5 +551,5 @@
   }
   return { cents, brl, validDate, monthlyDate, monthlyPlannedRows, installmentPlannedRows, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
     cardInstallments, invoiceEntries, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
-    cashWindow, closingBalances, statementMonth, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan, wealthHistory, months };
+    cashWindow, closingBalances, statementMonth, tripBudgetProvisions, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan, wealthHistory, months };
 });

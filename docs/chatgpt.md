@@ -41,7 +41,7 @@ Em operações, valores são inteiros em centavos sempre. Em partes legadas do c
 | `investmentMove` | `investmentId`, `movement` (`aport` ou `withdraw`), `amountCents` positivo e `date`; opcionais `owner` e `desc` (motivo obrigatório ao resgatar em modo recuperação). Para um aporte realizado que devolve dinheiro a um investimento marcado como reserva, use `reserveRepayment: true`. |
 | `createBudget` | `category`, `amountCents` positivo, `period` (`monthly`, `weekly` ou `cycle`), opcional `thresholds`, por exemplo `[50,75,90,100]`. Atualiza o limite se ele já existir para a categoria e o período. |
 | `createGoal` | `desc`, `amountCents` positivo, opcionais `date` para prazo e `owner`. |
-| `updatePlan` | Um ou mais de `marginCents`, `weeklyCapCents`, `reserveCents` (zero ou positivo) e `cycle`, que contém `id`, `name`, `owner`, `day` de 1 a 31, `amountCents` líquido positivo, `estimate` booleano. |
+| `updatePlan` | Um ou mais de `marginCents`, `weeklyCapCents`, `weeklyLivingCents`, `reserveCents` (zero ou positivo) e `cycle`, que contém `id`, `name`, `owner`, `day` de 1 a 31, `amountCents` líquido positivo, `estimate` booleano. |
 
 Titular padrão é `me`. Quando a conta conjunta está ativa, `joint` se refere ao saldo separado do casal. No modo casal, `partner` se refere à segunda conta e `shared` divide lançamentos de receita ou despesa conforme `splitMe` (inteiro de 0 a 100, padrão 50). Datas devem estar em `AAAA-MM-DD`. `budgetMonth` e `invoiceKey` usam `AAAA-MM`; a chave da fatura se refere ao mês de **fechamento**. Pagamentos e recebimentos realizados não podem ter data futura.
 
