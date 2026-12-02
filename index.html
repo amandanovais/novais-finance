@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261202-resumo"></script>
-<script src="./js/storage.js?v=20261202-resumo"></script>
-<script src="./js/operations.js?v=20261202-resumo"></script>
-<script src="./js/statements.js?v=20261202-resumo"></script>
+<script src="./js/finance.js?v=20261202-despesas-previstas"></script>
+<script src="./js/storage.js?v=20261202-despesas-previstas"></script>
+<script src="./js/operations.js?v=20261202-despesas-previstas"></script>
+<script src="./js/statements.js?v=20261202-despesas-previstas"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -662,7 +662,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261202-resumo">
+<link rel="stylesheet" href="./v2.css?v=20261202-despesas-previstas">
 </head>
 <body data-theme="dark" data-page="Home">
 
@@ -1145,10 +1145,23 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   <div id="v2Protect" hidden>
     <article class="workspace-card"><h2>Reserva e recuperação</h2><button type="button" onclick="goPage('Reserve')">Abrir plano da reserva</button><div id="v2Recovery"></div><button type="button" id="v2RecoveryToggle" onclick="toggleModoAperto()"></button><button type="button" onclick="goPage('Invest')">Ver investimentos</button></article>
     <article class="workspace-card"><h2>Viagens</h2><div id="v2Trips"></div>
-      <form id="v2TripForm" class="workspace-fields"><label>Destino<input name="name" maxlength="120" required></label>
-        <label>Início da viagem<input name="date" type="date" required></label>
-        <label>Orçamento total (R$)<input name="amount" type="number" min=".01" step=".01" required></label>
-        <label>Titular<select name="owner" data-v2-owners></select></label><button type="submit">Cadastrar viagem</button>
+      <form id="v2TripForm">
+        <div class="workspace-fields">
+          <label>Destino<input name="name" maxlength="120" required></label>
+          <label>Mês da viagem<input name="month" type="month"></label>
+          <label>Primeiro dia (opcional)<input name="date" type="date"></label>
+          <label>Titular<select name="owner" data-v2-owners></select></label>
+          <label>Tipo de orçamento<select name="method"><option value="total">Valor total</option><option value="daily">Valor por dia</option></select></label>
+          <label id="v2TripTotal">Orçamento total (R$)<input name="amount" type="number" min=".01" step=".01" required></label>
+          <label id="v2TripDays" hidden>Dias de viagem<input name="days" type="number" min="1" max="90" step="1" value="5"></label>
+          <label id="v2TripDaily" hidden>Gasto do grupo por dia (R$)<input name="daily" type="number" min=".01" step=".01" value="200"></label>
+          <label class="workspace-check"><input name="projectBudget" type="checkbox" checked> Incluir no fluxo de caixa</label>
+        </div>
+        <p id="v2TripBudgetPreview" aria-live="polite"></p>
+        <div class="workspace-actions">
+          <button type="submit">Salvar viagem</button>
+          <button type="button" id="v2TripCancelEdit" data-v2-action="tripReset" hidden>Cancelar edição</button>
+        </div>
       </form>
       <form id="v2TripItemForm" class="workspace-fields"><label>Viagem<select name="trip" id="v2TripOptions" required></select></label>
         <label>Categoria<select name="category"><option>Hospedagem</option><option>Transporte</option><option>Alimentação</option><option>Passeios</option><option>Compras</option><option>Imprevistos</option></select></label>
@@ -1189,9 +1202,19 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     <h2>Previsão de saques e devoluções</h2>
     <div id="v2ReserveSteps"></div>
     <details><summary>Como a previsão funciona</summary>
-      <p>O plano cobre só o negativo, até o valor disponível acima da reserva protegida. Ele sugere devolver apenas o que sobra depois de considerar as contas e a margem de segurança até o fim da projeção de 12 meses.</p>
+      <p>O plano cobre só o negativo, até o valor disponível acima da reserva protegida. Ele sugere devolver apenas o que sobra depois de considerar as contas, a verba semanal, as viagens e a margem de segurança até o fim da projeção de 12 meses.</p>
       <p>Confirme a liquidez e o prazo de resgate no seu banco. As sugestões são recalculadas com o extrato e não movimentam dinheiro.</p>
     </details>
+  </article>
+  <article class="workspace-card reserve-plan-card">
+    <h2>Gastos do dia a dia e viagens</h2>
+    <form id="v2WeeklyLivingForm" class="workspace-fields">
+      <label>Verba por semana (R$)<input name="amount" type="number" min="0" step=".01" required></label>
+      <button type="submit">Salvar verba semanal</button>
+    </form>
+    <p id="v2WeeklyLivingStatus" role="status"></p>
+    <p>O dinheiro é separado no início da semana, descontando o que já está lançado em alimentação, transporte, lazer e compras do dia a dia. Use zero para desativar.</p>
+    <button type="button" data-v2-action="reserveTripPlan">Planejar gastos de viagem</button>
   </article>
   <article class="workspace-card reserve-plan-card">
     <h2>Quanto falta devolver</h2>
@@ -3802,7 +3825,7 @@ function renderTxList(forecast = cashForecast(F.monthEnd(pfx(S.currentYear,S.cur
         const c            = getCat(t.category);
         const isIn         = t.amount>0;
         const isFut        = t.date>today;
-        const showAwt      = !isFut && !F.realized(t,today) && !t.isVirtual && !t.isVirtualAcordo && !t.isVirtualTravel && !t.estimated;
+        const showAwt      = !isFut && !F.realized(t,today) && !t.isVirtual && !t.isVirtualAcordo && !t.isVirtualTravel && !t.isVirtualLiving && !t.estimated;
         const bg           = c.bg||hexToBg(c.color);
         const owner        = t.owner||'me';
         const {me}         = getSplit(t);
@@ -3824,7 +3847,8 @@ function renderTxList(forecast = cashForecast(F.monthEnd(pfx(S.currentYear,S.cur
 
         // ── Badge secundário: no máximo 1 (o resto fica no detalhe)
         let extra='';
-        if (t.isVirtualTravel)                  extra='<span class="tx-status-tag">Viagem prevista</span>';
+        if (t.isVirtualLiving)                  extra='<span class="tx-status-tag">Verba semanal</span>';
+        else if (t.isVirtualTravel)             extra='<span class="tx-status-tag">Viagem prevista</span>';
         else if (t.estimated)                    extra='<span class="tx-status-tag">Estimado</span>';
         else if (isVirt&&!isCoverage)                 extra=`<span class="tx-status-tag">Fatura</span>`;
         else if (isCoverage)                     extra=`<span class="tx-status-tag">Cobertura</span>`;
@@ -3837,7 +3861,9 @@ function renderTxList(forecast = cashForecast(F.monthEnd(pfx(S.currentYear,S.cur
 
         // ── Botão de ação ──────────────────────────────────────
         let actionBtn;
-        if (t.isVirtualTravel) {
+        if (t.isVirtualLiving) {
+          actionBtn=`<button class="tx-edit-btn" aria-label="Ver verba semanal" onclick="goPage('Reserve')">›</button>`;
+        } else if (t.isVirtualTravel) {
           actionBtn=`<button class="tx-edit-btn" aria-label="Ver viagens" onclick="V2.panel('Protect');goPage('Plan')">›</button>`;
         } else if (t.estimated) {
           actionBtn='';
@@ -3851,7 +3877,7 @@ function renderTxList(forecast = cashForecast(F.monthEnd(pfx(S.currentYear,S.cur
           actionBtn=`<div class="tx-edit-btn tx-edit-hover" onclick="event.stopPropagation();openEditModal('${t.id}')">✏️</div>`;
         }
 
-        return `<div class="${cls}" onclick="${isVirt||isVirtAcordo||t.isVirtualTravel||t.estimated?'':`openDetail('${t.id}')`}" style="cursor:${isVirt||isVirtAcordo||t.isVirtualTravel||t.estimated?'default':'pointer'}">
+        return `<div class="${cls}" onclick="${isVirt||isVirtAcordo||t.isVirtualTravel||t.isVirtualLiving||t.estimated?'':`openDetail('${t.id}')`}" style="cursor:${isVirt||isVirtAcordo||t.isVirtualTravel||t.isVirtualLiving||t.estimated?'default':'pointer'}">
           <div class="tx-cat-dot" style="background:${htmlText(bg)}">${htmlText(c.emoji)}</div>
           <div class="tx-mid">
             <div class="tx-desc">${htmlText(t.desc)}</div>
@@ -5340,6 +5366,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261202-resumo"></script>
+<script src="./js/workspace.js?v=20261202-despesas-previstas"></script>
 </body>
 </html>

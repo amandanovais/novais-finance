@@ -140,3 +140,11 @@ test('saque e devolução registrados mantêm o histórico da reserva e concilia
   assert.equal(F.ledger(replay.state,today,today).current,409263);
   await assert.rejects(prepare(afterWithdraw,file),/inválida/);
 });
+
+test('salvar e desfazer verba semanal só altera a configuração da previsão',async()=>{
+  const op=operation('updatePlan',{weeklyLivingCents:20000});
+  const prepared=await prepare(original,await envelope(original,[op]));
+  assert.equal(prepared.state.v2.weeklyLivingCents,20000);
+  assert.deepEqual(prepared.state.transactions,S.decode(original).transactions);
+  assert.equal(O.undo(prepared.state,'batch-1').v2.weeklyLivingCents,undefined);
+});

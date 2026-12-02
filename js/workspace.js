@@ -79,7 +79,10 @@ window.V2 = (() => {
     const pending = (p().reconciliations || []).some(row => !row.superseded && row.remainingCents && row.owner === 'me');
     const [monday, sunday] = rangeFor('weekly', today);
     const used = categories().reduce((sum, [id]) => sum + F.categorySpend(S, id, monday, sunday, today), 0);
-    const weekly = p().weeklyCapCents ? Math.max(0, Math.min(cash.safe, p().weeklyCapCents - used)) : cash.safe;
+    const livingEnabled = Number(p().weeklyLivingCents)>0;
+    const provision = cash.entries.find(row=>row.id==='living_'+monday);
+    const weekly = livingEnabled ? -(provision?.amountCents || 0) :
+      p().weeklyCapCents ? Math.max(0, Math.min(cash.safe, p().weeklyCapCents - used)) : cash.safe;
     const monthEntries = cash.entries.filter(row => row.date <= month.through);
     const liabilities = -monthEntries.filter(row => ['invoice','agreement'].includes(F.kind(row)))
       .reduce((sum,row) => sum + row.amountCents,0);
@@ -126,7 +129,7 @@ window.V2 = (() => {
               ${focus('Saídas previstas no período', short.outflow, '')}
               ${focus('Falta em caixa no período', short.needed, status, short.needed ? dateLine(short.lowestDate, ' · ponto mais baixo') : '')}
             </dl>
-            <p class="home-note">Orçamento semanal disponível <strong>${text(money(weekly))}</strong></p>
+            <p class="home-note">${livingEnabled ? 'Verba ainda prevista para esta semana' : 'Orçamento semanal disponível'} <strong>${text(money(weekly))}</strong></p>
           </div>
         </article>
         <article class="workspace-card home-card home-month">
@@ -334,6 +337,13 @@ window.V2 = (() => {
     const today = td();
     const until = horizon();
     const plan = F.reservePlan(S,today,until);
+    const weekly = byId('v2WeeklyLivingForm');
+    if (!weekly.contains(document.activeElement)) weekly.elements.amount.value=(p().weeklyLivingCents??20000)/100;
+    const weeklyEnabled = Number(p().weeklyLivingCents)||0;
+    byId('v2WeeklyLivingStatus').textContent=weeklyEnabled ?
+      money(weeklyEnabled)+' por semana incluídos na previsão.' :
+      p().weeklyLivingCents===0 ? 'Verba semanal desativada.' : 'Salve o valor para incluir a verba na previsão.';
+    const tripBudget = plan.tripBudget;
     const assets = S.investments.filter(asset => F.isReserveInvestment(asset) && (asset.owner || 'me') === 'me');
     const names = new Map(S.investments.map(asset=>[String(asset.id),asset.name]));
     choices(byId('v2ReserveInvestment'),[['','Selecione'],...assets.map(asset=>[String(asset.id),asset.name])]);
@@ -352,13 +362,25 @@ window.V2 = (() => {
         (step.amount && step.uncovered ? '<p class="workspace-danger">Falta sem cobertura ' + text(money(step.uncovered)) + '</p>' : '') +
         (step.amount && step.date===today ? button('Preencher registro de hoje','reserveToday',step.type) : '');
     });
+    const monthlyRepayments = new Map();
+    for (const step of plan.steps.filter(row=>row.type==='repay')) {
+      const month=step.date.slice(0,7);
+      monthlyRepayments.set(month,(monthlyRepayments.get(month)||0)+step.amount);
+    }
+    const repayments = monthlyRepayments.size ? '<details><summary>Devoluções sugeridas por mês</summary>' +
+      list([...monthlyRepayments].map(([month,total])=>
+        '<div class="reserve-row"><span>'+text(MS[Number(month.slice(5))-1]+' '+month.slice(0,4))+
+        '</span><strong>'+text(money(total))+'</strong></div>'))+'</details>' : '';
     set('v2ReserveSteps', '<p>Previsão para sua conta até ' + text(dateFmt(until)) + '.</p>' +
+      (weeklyEnabled || tripBudget ? '<p>Inclui ' +
+        [weeklyEnabled ? money(weeklyEnabled)+' por semana para o dia a dia' : '',
+          tripBudget ? money(tripBudget)+' em compromissos e provisões de viagem' : ''].filter(Boolean).map(text).join(' e ') + '.</p>' : '') +
       (plan.uncovered ? '<p class="workspace-danger">Maior falta sem cobertura ' + text(money(plan.uncovered)) + '.</p>' : '') +
       (plan.reconciliationPending ? '<p>As sugestões de devolução voltam após resolver a pendência de conciliação.</p>' : '') +
       list(timeline,'Nenhum saque ou devolução sugerido neste período.') + metric([
         ['Total de saques sugeridos',money(plan.withdrawn)],['Total de devoluções sugeridas',money(plan.repaid)],
         ['Ainda a devolver no fim da previsão',money(plan.remaining)]
-      ]));
+      ]) + repayments);
 
     set('v2ReserveHistory',list(plan.history.toReversed().map(row=>{
       const description = row.type==='withdraw' ? 'Saque' : row.reserveRepayment ? 'Devolução' : 'Aporte';
@@ -378,6 +400,29 @@ window.V2 = (() => {
     else movement.reserveRepayment=true;
     preview([(row.reserveRepayment ? 'Voltar a aporte comum' : 'Marcar como devolução') + ' · ' +
       money(F.cents(row.amount)) + ' · ' + dateFmt(row.date)],()=>saveState(state,expected));
+  }
+
+  function renderTripBudgetInput() {
+    const form=byId('v2TripForm');
+    const daily=value(form,'method')==='daily';
+    byId('v2TripTotal').hidden=daily;
+    byId('v2TripDays').hidden=!daily;
+    byId('v2TripDaily').hidden=!daily;
+    form.elements.amount.required=!daily;
+    form.elements.days.required=daily;
+    form.elements.daily.required=daily;
+    const total=daily ? amount(form,'daily')*Number(value(form,'days')) : amount(form);
+    byId('v2TripBudgetPreview').textContent = (daily ? 'Orçamento da viagem ' + money(total) + '. ' : '') +
+      (!value(form,'date') ? 'Sem o dia exato, a previsão separa o valor no início do mês.' : '');
+    byId('v2TripCancelEdit').hidden=!form.dataset.edit;
+  }
+
+  function resetTripForm() {
+    const form=byId('v2TripForm');
+    delete form.dataset.edit;
+    form.reset();
+    form.elements.month.value=F.plusMonths(td(),1).slice(0,7);
+    renderTripBudgetInput();
   }
 
   function renderProtect() {
@@ -406,6 +451,7 @@ window.V2 = (() => {
       list(withdrawals.map(row=>text(dateFmt(row.date) + ' · ' + money(F.cents(row.amount)) + ' · ' + (row.notes || 'Motivo não registrado'))),'Nenhum resgate de reserva identificado neste mês.'));
     byId('v2RecoveryToggle').textContent = S.modoAperto ? 'Desativar modo recuperação' : 'Ativar modo recuperação';
     const trips = p().trips || [];
+    renderTripBudgetInput();
     choices(byId('v2TripOptions'), [['','Selecione'], ...trips.map(trip=>[trip.id,trip.name])]);
     choices(byId('v2TripPurchase'), [['','Sem cartão vinculado'], ...S.cardPurchases.map(row=>[String(row.id),row.desc+' · '+row.date])]);
     const tripsMarkup = trips.map(trip => {
@@ -421,9 +467,13 @@ window.V2 = (() => {
         } else if (row.paid) paid += row.amountCents;
         else remaining += row.amountCents;
       }
-      return '<strong>' + text(trip.name) + '</strong> · ' + text(dateFmt(trip.date)) +
+      const label = trip.date ? dateFmt(trip.date) : (trip.month || '—') + ' · dia a definir';
+      const provision = -F.tripBudgetProvisions(S,trip,td()).reduce((sum,row)=>sum+F.cents(row.amount),0);
+      return '<strong>' + text(trip.name) + '</strong> · ' + text(label) +
+        (trip.dailyBudgetCents ? '<p>' + text(trip.days+' dias × '+money(trip.dailyBudgetCents)+'/dia') + '</p>' : '') +
         metric([['Orçamento',money(trip.amountCents)],['Pago',money(paid)],['Pendente',money(remaining)],
-          ['Sem destinação',money(trip.amountCents-paid-remaining)]]) + list(items.map(row=>
+          trip.projectBudget ? ['Provisão no caixa',money(provision)] : ['Sem destinação',money(trip.amountCents-paid-remaining)]]) +
+        button('Editar viagem','tripEdit',trip.id) + list(items.map(row=>
         text([row.name,money(row.amountCents),dateFmt(row.date),row.purchaseId ? 'Cartão vinculado' : row.paid ? 'Pago' : 'Previsto'].join(' · ')) +
         (!row.paid && !row.purchaseId ? ' ' + button('Registrar pagamento','tripPay',row.id) : '')));
     });
@@ -707,7 +757,7 @@ window.V2 = (() => {
     if (selected.has('goals')) context.goals = select(state.objectives,['id','name','targetAmount','currentAmount','monthlyAmount','deadline','owner']);
     if (selected.has('forecasts')) {
       context.forecast = F.months(state,td()).filter(row=>row.month>=from.slice(0,7)&&row.month<=until.slice(0,7));
-      context.rules = { marginCents:p().marginCents||0, reserveCents:p().reserveCents||0, weeklyCapCents:p().weeklyCapCents||0,
+      context.rules = { marginCents:p().marginCents||0, reserveCents:p().reserveCents||0, weeklyCapCents:p().weeklyCapCents||0, weeklyLivingCents:p().weeklyLivingCents||0,
         cycles:select(p().cycles||[],['id','name','owner','day','amountCents','estimate']), recoveryMode:state.modoAperto };
     }
     downloadJson('novais-contexto-'+td()+'.json',context);
@@ -887,6 +937,32 @@ window.V2 = (() => {
       state.v2.wishes=(state.v2.wishes||[]).filter(row=>row.id!==id);
       await saveState(state,expected);
     },
+    tripReset:resetTripForm,
+    reserveTripPlan:()=>{
+      openPlan('Protect');
+      const form=byId('v2TripForm');
+      if (!form.dataset.edit && !form.elements.name.value) form.elements.method.value='daily';
+      renderTripBudgetInput();
+      form.elements.name.focus({preventScroll:true});
+      form.scrollIntoView({block:'center'});
+    },
+    tripEdit:id=>{
+      const trip=(p().trips||[]).find(row=>row.id===id);
+      if (!trip) return;
+      const form=byId('v2TripForm');
+      form.dataset.edit=id;
+      form.elements.name.value=trip.name;
+      form.elements.month.value=trip.month || (trip.date||'').slice(0,7);
+      form.elements.date.value=trip.date||'';
+      form.elements.owner.value=trip.owner||'me';
+      form.elements.method.value=trip.dailyBudgetCents?'daily':'total';
+      form.elements.amount.value=trip.amountCents/100;
+      form.elements.days.value=trip.days||5;
+      form.elements.daily.value=trip.dailyBudgetCents ? trip.dailyBudgetCents/100 : 200;
+      form.elements.projectBudget.checked=trip.projectBudget===true;
+      renderTripBudgetInput();
+      form.elements.name.focus();
+    },
     tripPay:async id=>{
       const expected=snapshot(), state=Store.decode(expected);
       const trip=(state.v2.trips||[]).find(row=>row.items?.some(item=>item.id===id));
@@ -1002,13 +1078,33 @@ window.V2 = (() => {
   });
   submit('v2Reconcile',form=>local([{type:'reconcile',owner:value(form,'owner'),date:td(),targetCents:amount(form,'target'),items:reconItems}],
     {review:true,backup:true,onSuccess:()=>{ reconItems=[]; form.elements.target.value=''; renderReconcile(); }}));
+  submit('v2WeeklyLivingForm',form=>{
+    const weeklyLivingCents=amount(form);
+    return local([{type:'updatePlan',weeklyLivingCents}],{onSuccess:()=>showToast(weeklyLivingCents ?
+      'Verba semanal incluída na previsão.' : 'Verba semanal desativada.')});
+  });
+  byId('v2TripForm').addEventListener('input',renderTripBudgetInput);
   submit('v2TripForm',async form=>{
-    const expected=snapshot(), state=Store.decode(expected), name=value(form,'name').trim(), date=value(form,'date'), budget=amount(form);
-    if (!name || /[<>]/.test(name) || !F.validDate(date) || budget<=0) throw new Error('Informe destino, data e orçamento.');
+    const expected=snapshot(), state=Store.decode(expected), name=value(form,'name').trim(), date=value(form,'date');
+    const month=date ? date.slice(0,7) : value(form,'month');
+    const daily=value(form,'method')==='daily';
+    const days=daily ? Number(value(form,'days')) : null;
+    const dailyBudgetCents=daily ? amount(form,'daily') : null;
+    const budget=daily ? days*dailyBudgetCents : amount(form);
+    if (!name || /[<>]/.test(name) || (date && !F.validDate(date)) || !F.validDate(month+'-01') ||
+      !(budget>0 && Number.isSafeInteger(budget) && budget<=1e11) ||
+      (daily && (!Number.isInteger(days)||days<1||days>90))) throw new Error('Informe destino, mês e um orçamento válido.');
+    const owner=value(form,'owner');
+    if (!bankChoices().some(([key])=>key===owner)) throw new Error('Selecione uma conta disponível.');
     state.v2.trips ||= [];
-    state.v2.trips.push({id:uuid(),name,date,amountCents:budget,owner:value(form,'owner'),items:[]});
+    const existing=state.v2.trips.find(row=>row.id===form.dataset.edit);
+    const settings={name,month,date:date||null,days,dailyBudgetCents,amountCents:budget,owner,
+      projectBudget:form.elements.projectBudget.checked};
+    if (existing) Object.assign(existing,settings);
+    else state.v2.trips.push({id:uuid(),items:[],...settings});
     await saveState(state,expected);
-    form.reset();
+    resetTripForm();
+    showToast('Viagem salva.');
   });
   submit('v2TripItemForm',async form=>{
     const expected=snapshot(), state=Store.decode(expected), date=value(form,'date'), cost=amount(form);
@@ -1042,6 +1138,7 @@ window.V2 = (() => {
   byId('v2ContextForm').elements.from.value=td().slice(0,7)+'-01';
   byId('v2ContextForm').elements.until.value=F.monthEnd(td());
   byId('v2CashMonth').value=td().slice(0,7);
+  resetTripForm();
   byId('v2BuyForm').elements.date.value=td();
   byId('v2ReserveForm').elements.date.value=td();
   byId('v2ReconcileItem').elements.date.value=td();
@@ -1051,6 +1148,8 @@ window.V2 = (() => {
     if (byId('v2ReviewDialog').open) byId('v2ReviewDialog').close();
     for (const id of ['v2BuyResult','v2IncomeResult','v2ReconcileItems','v2ReconcileTotals','v2ReconcileHistory',
       'v2ReviewList','v2History','v2StatementRows','v2AssistantMessage']) byId(id).replaceChildren();
+    resetTripForm();
+    byId('v2WeeklyLivingForm').reset();
     byId('v2ReserveForm').reset();
     byId('v2ReserveForm').elements.date.value=td();
     byId('v2Reconcile').reset();

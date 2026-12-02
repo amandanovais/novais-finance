@@ -48,6 +48,12 @@ Abra **Mais → Investimentos → Abrir plano da reserva**. Marque os investimen
 
 O valor real em aberto é calculado pelos resgates realizados da reserva menos as devoluções registradas, em ordem cronológica. Aportes comuns não abatem esse valor. Para um aporte que já conste do extrato, use **Histórico da reserva → Marcar como devolução**. Isso só classifica o aporte existente. Registrar uma movimentação realizada pelo plano exige confirmação e atualiza o extrato e o investimento em conjunto.
 
+### Verba semanal e viagens
+
+Em **Plano da reserva → Gastos do dia a dia e viagens**, salve quanto precisa para viver por semana. A projeção separa o saldo da verba na segunda-feira, ou hoje para a semana atual. Compras de alimentação, restaurante, delivery, transporte, lazer e compras pessoais já lançadas naquela semana reduzem a provisão. Contas fixas, parcelas e gastos vinculados a uma viagem seguem no fluxo próprio.
+
+Em **Planejar → Reserva e viagens**, informe um valor total ou calcule pelo número de dias e o gasto do grupo por dia. Com **Incluir no fluxo de caixa** ativado, os itens da viagem já cadastrados abatem a provisão e mantêm seus próprios vencimentos. Com data definida, o restante é distribuído pelos dias da viagem. Se só informar o mês, o valor é separado no início do mês para preservar o dinheiro antes de recebimentos posteriores. As provisões entram no Extrato como previstas e deixam de aparecer após o período da viagem. O plano da reserva recalcula saques e devoluções considerando esses valores.
+
 ## Entregas por etapa
 
 | Etapa | Entrega, arquivos e validação |
