@@ -283,16 +283,19 @@
     const travel = (state.v2?.trips || []).flatMap(trip => (trip.items || []).filter(item =>
       !item.paid && !item.purchaseId && !item.transactionId).map(item => ({
       id: 'trip_' + item.id, desc: trip.name + ' · ' + item.name, amount: -item.amountCents / 100,
-      date: item.date, owner: trip.owner || 'me', kind: 'travel', status: 'planned'
+      date: item.date, owner: trip.owner || 'me', kind: 'travel', status: 'planned', isVirtualTravel:true
     })));
     const optional = estimates ? estimatedReceipts(state,today,until,recorded) : [];
-    const future = [...recorded.filter(row => !realized(row, today)), ...invoiceEntries(state),
+    const projectedRows = [...recorded.filter(row => !realized(row, today)), ...invoiceEntries(state),
       ...agreements(state), ...optional, ...travel]
       .filter(row => validDate(row.date))
-      .map(row => ({ ...row, originalDate: row.date, date: moves[row.id] || state.v2?.dueOverrides?.[row.id] || row.date,
-        amountCents: unit(row, scope) }))
-      .filter(row => row.amountCents && row.date <= until && (row.date >= today || row.amountCents < 0))
-      .map(row => ({ ...row, scheduledDate: row.date, date: row.date < today ? today : row.date }))
+      .map(row => {
+        const scheduledDate = moves[row.id] || state.v2?.dueOverrides?.[row.id] || row.date;
+        const date = row.amount < 0 && scheduledDate < today ? today : scheduledDate;
+        return { ...row, originalDate:row.date, scheduledDate, date };
+      })
+      .filter(row => row.date >= today && row.date <= until);
+    const future = projectedRows.map(row=>({ ...row, amountCents:unit(row,scope) })).filter(row=>row.amountCents)
       .sort((a, b) => a.date.localeCompare(b.date) ||
         Number(b.amountCents > 0) - Number(a.amountCents > 0) || compare(a, b));
     const entries = future.map(row => ({ ...row, balance: balance += row.amountCents }));
@@ -304,7 +307,7 @@
     const margin = Math.max(0, Number(state.v2?.marginCents) || 0);
     const pendingBalance = (state.v2?.reconciliations || []).some(row => !row.superseded && row.remainingCents &&
       (row.owner === scope || scope === 'combined'));
-    return { ...window, opening, current, today, running, actual, entries, estimatedReceipts:optional, firstDeficit, recovery, nextIncome,
+    return { ...window, opening, current, today, running, actual, entries, projectedRows, estimatedReceipts:optional, firstDeficit, recovery, nextIncome,
       safe: pendingBalance ? 0 : Math.max(0, window.lowest - margin), margin, scope };
   }
   function closingBalances({ opening, today, actual, running, entries }, dates) {
@@ -320,6 +323,21 @@
       closing.set(date, { balance, projected: date > today || forecastIndex > 0 });
     }
     return closing;
+  }
+  function statementMonth(forecast,month) {
+    const start = month + '-01', end = monthEnd(start), previous = plusDays(start,-1);
+    const balances = closingBalances(forecast,[previous,end]);
+    const actual = forecast.actual.filter(row=>row.date>=start && row.date<=end)
+      .map(row=>({ ...row, amountCents:unit(row,forecast.scope), balance:forecast.running[row.id] }))
+      .filter(row=>row.amountCents);
+    const planned = forecast.entries.filter(row=>row.date>=start && row.date<=end);
+    const totals = rows => rows.reduce((sum,row)=>({
+      incoming:sum.incoming + Math.max(0,row.amountCents),
+      outgoing:sum.outgoing + Math.max(0,-row.amountCents),
+      count:sum.count+1
+    }),{incoming:0,outgoing:0,count:0});
+    return { opening:balances.get(previous).balance, closing:balances.get(end).balance,
+      projected:balances.get(end).projected, actual:totals(actual), planned:totals(planned), rows:[...actual,...planned] };
   }
   function monthly(state, month, today, scope = 'me') {
     const totals = { income: 0, expense: 0, expected: 0, plannedExpense: 0 };
@@ -469,5 +487,5 @@
   }
   return { cents, brl, validDate, monthlyDate, monthlyPlannedRows, installmentPlannedRows, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
     cardInstallments, invoiceEntries, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
-    cashWindow, closingBalances, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan, wealthHistory, months };
+    cashWindow, closingBalances, statementMonth, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan, wealthHistory, months };
 });
