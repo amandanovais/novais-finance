@@ -212,3 +212,56 @@ test('devolução já programada não gera outra sugestão para o mesmo valor',(
   assert.equal(plan.remaining,0);
   assert.equal(plan.steps.length,0);
 });
+
+test('mensal usa o último dia disponível e não inventa recebimentos realizados',()=>{
+  const seed={id:'salary',groupId:'salary',desc:'Salário',owner:'me',amount:1000,category:'salario',type:'income',
+    date:'2026-12-31',nominalDay:31};
+  let i=0;
+  const rows=F.monthlyPlannedRows({},seed,'2026-12-02',()=>String(++i));
+  assert.deepEqual(rows.slice(0,4).map(row=>row.date),['2027-01-31','2027-02-28','2027-03-31','2027-04-30']);
+  assert.ok(rows.every(row=>row.status==='planned' && !row.confirmed && row.nominalDay===31));
+  assert.deepEqual(F.monthlyPlannedRows({}, {...seed,endDate:'2027-02-28'},'2026-12-02',()=>String(++i))
+    .map(row=>row.date),['2027-01-31','2027-02-28']);
+  assert.equal(F.monthlyPlannedRows({},seed,'2027-03-07',()=>String(++i))[0].date,'2027-03-31');
+  assert.equal(F.monthlyDate(seed.date,1,31,true),'2027-01-29');
+  assert.equal(F.monthlyDate(seed.date,2,15),'2027-02-15');
+});
+
+test('entrada antiga só marcada como mensal aparece nas projeções e na reserva sem duplicar ciclos',()=>{
+  const now='2026-12-02';
+  const state={initialBalance:50,investments:[{id:'reserve',amount:500,isReserve:true}],
+    transactions:[
+      tx('dec','2026-12-31',1980,{desc:'Pagamento',category:'salario',recurrence:'monthly',status:'planned'}),
+      tx('jan','2027-01-31',2000,{desc:'Pagamento',category:'salario',status:'planned'}),
+      tx('bill','2026-12-10',-150,{desc:'Conta',status:'planned'})
+    ],
+    v2:{cycles:[{id:'end',name:'Salário fim do mês',owner:'me',day:31,amountCents:197500,estimate:true},
+      {id:'middle',name:'Salário dia 15',owner:'me',day:15,amountCents:20000,estimate:true}]}};
+  const result=F.ledger(state,now,'2027-02-28');
+  assert.equal(result.estimatedReceipts.filter(row=>row.date==='2027-01-31').length,0);
+  assert.deepEqual(result.estimatedReceipts.filter(row=>row.date==='2027-02-28').map(row=>row.amount),[1980]);
+  assert.ok(result.estimatedReceipts.some(row=>row.date==='2027-02-15'));
+  assert.equal(F.monthly(state,'2027-02',now).expected,218000);
+  const reserve=F.reservePlan(state,now,'2027-02-28');
+  assert.deepEqual(reserve.steps.slice(0,2).map(row=>[row.date,row.type,row.amount]),[
+    ['2026-12-10','withdraw',10000],['2026-12-15','repay',10000]
+  ]);
+});
+
+test('preencher uma série preserva ocorrências existentes e não recria lançamento na lixeira',()=>{
+  const seed={id:'dec',groupId:'dec',date:'2026-12-31',nominalDay:31,amount:1980,desc:'Salário',type:'income'};
+  const state={transactions:[seed,{id:'existing',groupId:'dec',date:'2027-01-29',amount:1999}],
+    trash:[{id:'cancelled',groupId:'dec',date:'2027-02-28',amount:1980}]};
+  const rows=F.monthlyPlannedRows(state,seed,'2026-12-02',()=>crypto.randomUUID());
+  assert.equal(rows[0].date,'2027-03-31');
+  assert.equal(state.transactions[1].amount,1999);
+});
+
+test('editar um lançamento para parcelas cria as restantes como previstas',()=>{
+  const anchor={id:'purchase',groupId:'group',date:'2026-12-31',amount:-90,
+    type:'expense',instCurrent:2,instTotal:5};
+  const rows=F.installmentPlannedRows(anchor,'2027-01-01',()=>crypto.randomUUID());
+  assert.deepEqual(rows.map(row=>[row.instCurrent,row.date,row.amount,row.status]),[
+    [3,'2027-01-31',-90,'planned'],[4,'2027-02-28',-90,'planned'],[5,'2027-03-31',-90,'planned']
+  ]);
+});

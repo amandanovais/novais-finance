@@ -32,6 +32,12 @@ Todos os recortes partem do mesmo saldo bancário e da mesma sequência de lanç
 
 As projeções incluem entradas previstas e estimadas, despesas cadastradas, faturas, acordos e compromissos de viagem. Uma saída já vinculada por cartão, mês da fatura e titular reduz só a parte virtual correspondente, inclusive quando a marca antiga de baixa estiver ausente. Lançamentos avulsos sem vínculo não são deduplicados por descrição ou valor, pois podem representar despesas diferentes.
 
+### Recebimentos mensais
+
+No Extrato, salve uma entrada como **Mensal** para gerar os recebimentos previstos. O dia 15 é mantido e o dia 31 vai para o último dia nos meses mais curtos. A antecipação para sexta-feira em fim de semana é opcional. Para completar um grupo existente, edite a entrada e marque **Gerar as próximas ocorrências que faltam**. Ocorrências existentes e exclusões ainda registradas na lixeira são preservadas.
+
+Entradas antigas com o rótulo Mensal, mas sem série, são incluídas como estimativas no Extrato e no fluxo de caixa até você salvar a série. O plano da reserva usa esse mesmo fluxo. Recebimentos previstos não alteram o saldo realizado antes de serem confirmados.
+
 ### Plano da reserva
 
 Abra **Mais → Investimentos → Abrir plano da reserva**. Marque os investimentos elegíveis no campo “Faz parte da reserva de emergência”. A previsão usa o fluxo da sua conta até o fim da projeção de 12 meses, sugere saques para cobrir o negativo e indica qualquer falta que exceda a reserva disponível acima do piso. As devoluções sugeridas preservam a margem de segurança e consideram as contas dos dias seguintes. O plano assume que os ativos marcados podem ser resgatados a tempo.

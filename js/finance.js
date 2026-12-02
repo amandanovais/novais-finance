@@ -133,6 +133,88 @@
     const joint = Number.isSafeInteger(state.v2?.joint?.initialBalanceCents) ? state.v2.joint.initialBalanceCents : 0;
     return scope === 'combined' ? me + partner + joint : scope === 'joint' ? joint : scope === 'partner' ? partner : me;
   }
+  function monthlyDate(reference, offset, nominalDay, advanceWeekends = false) {
+    const date = plusMonths(reference,offset,nominalDay);
+    const weekday = new Date(day(date)).getUTCDay();
+    return advanceWeekends && (weekday === 0 || weekday === 6) ?
+      plusDays(date,weekday === 0 ? -2 : -1) : date;
+  }
+
+  function monthlyOccurrences(anchor, from, through, limit = 59) {
+    const nominal = Number(anchor.nominalDay) || Number(anchor.date.slice(-2));
+    const advance = anchor.amount > 0 && anchor.advanceWeekends === true;
+    const result = [];
+    for (let offset = 1; offset <= limit; offset++) {
+      const month = plusMonths(anchor.date,offset,1).slice(0,7);
+      const date = monthlyDate(anchor.date,offset,nominal,advance);
+      if (date > through || (anchor.endDate && date > anchor.endDate)) break;
+      if (date >= from) result.push({ date, recurrenceMonth:month });
+    }
+    return result;
+  }
+
+  const normalizedName = row => String(row.desc || '').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ');
+  const monthOf = row => row.recurrenceMonth || row.budgetMonth || row.date.slice(0,7);
+  function sameMonthlyReceipt(anchor, occurrence, row) {
+    return row.id !== anchor.id && row.amount > 0 && !internal(row) && kind(row) !== 'refund' &&
+      (row.owner || 'me') === (anchor.owner || 'me') && normalizedName(row) === normalizedName(anchor) &&
+      monthOf(row) === occurrence.recurrenceMonth &&
+      (!row.nominalDay || !anchor.nominalDay || row.nominalDay === anchor.nominalDay) &&
+      Math.abs(daysBetween(occurrence.date,row.date)) <= 5;
+  }
+
+  function legacyMonthlyReceipts(state, today, until, transactions) {
+    const anchors = new Map();
+    for (const row of transactions) {
+      // Versões anteriores só alteravam o rótulo Mensal na edição de um lançamento avulso.
+      if (row.recurrence !== 'monthly' || row.groupId || row.amount <= 0 || internal(row) || kind(row)==='refund') continue;
+      const key = JSON.stringify([row.owner || 'me',normalizedName(row),Number(row.nominalDay) || Number(row.date.slice(-2))]);
+      anchors.set(key,row);
+    }
+    const existing = [...transactions,...(state.trash || []).filter(row => validDate(row.date))];
+    return [...anchors.values()].flatMap(anchor => monthlyOccurrences(anchor,today,until,1200)
+      .filter(occurrence => !existing.some(row => sameMonthlyReceipt(anchor,occurrence,row)))
+      .map(occurrence => ({
+        id:'monthly_' + anchor.id + '_' + occurrence.recurrenceMonth,
+        desc:anchor.desc, amount:anchor.amount, category:anchor.category, owner:anchor.owner || 'me',
+        splitMe:anchor.splitMe, splitPartner:anchor.splitPartner, cycleId:anchor.cycleId,
+        nominalDay:Number(anchor.nominalDay) || Number(anchor.date.slice(-2)),
+        ...occurrence, recurrence:'monthly', status:'planned', confirmed:false,
+        estimated:true, recurrenceSourceId:anchor.id
+      })));
+  }
+
+  function plannedOccurrence(anchor, id, occurrence) {
+    return {
+      id, groupId:anchor.groupId, desc:anchor.desc, amount:anchor.amount, type:anchor.type,
+      category:anchor.category, owner:anchor.owner, splitMe:anchor.splitMe, splitPartner:anchor.splitPartner,
+      notes:anchor.notes, impulsive:anchor.impulsive, createdAt:anchor.createdAt,
+      cycleId:anchor.cycleId, nominalDay:anchor.nominalDay, ...occurrence, status:'planned', confirmed:false
+    };
+  }
+
+  function monthlyPlannedRows(state, anchor, today, createId) {
+    const through = monthEnd(plusMonths(anchor.date,59));
+    const all = [...(state.transactions || []),...(state.trash || [])].filter(row => validDate(row.date));
+    return monthlyOccurrences(anchor,today,through)
+      .filter(occurrence => !all.some(row => (row.groupId && row.groupId === anchor.groupId &&
+        monthOf(row) === occurrence.recurrenceMonth) || (anchor.amount > 0 && sameMonthlyReceipt(anchor,occurrence,row))))
+      .map(occurrence => plannedOccurrence(anchor,createId(),{
+        ...occurrence, recurrence:'monthly', advanceWeekends:anchor.advanceWeekends, endDate:anchor.endDate
+      }));
+  }
+
+  function installmentPlannedRows(anchor,today,createId) {
+    const rows = [];
+    const nominal = anchor.nominalDay || Number(anchor.date.slice(-2));
+    for (let i=anchor.instCurrent+1; i<=anchor.instTotal; i++) {
+      const date = monthlyDate(anchor.date,i-anchor.instCurrent,nominal,anchor.amount>0 && [15,30,31].includes(nominal));
+      if (date >= today) rows.push(plannedOccurrence(anchor,createId(),{
+        date, recurrence:'installment', instCurrent:i, instTotal:anchor.instTotal
+      }));
+    }
+    return rows;
+  }
   function salaryEstimates(state, today, until, transactions) {
     const cycles = state.v2?.cycles || [];
     const schedules = cycles.filter(c => c.estimate).map(c => ({ ...c, nominal: c.day }));
@@ -144,7 +226,7 @@
     const rows = [];
     for (let month = today.slice(0, 7) + '-01'; month <= until; month = plusMonths(month, 1)) {
       for (const schedule of schedules) {
-        let date = plusMonths(month, 0, schedule.nominal || 1);
+        let date = monthlyDate(month, 0, schedule.nominal || 1);
         if (schedule.businessDay) {
           let count = 0;
           while (true) {
@@ -155,16 +237,26 @@
         }
         if (date < today || date > until) continue;
         const budgetMonth = month.slice(0, 7);
-        const duplicate = transactions.some(row =>
-          (row.budgetMonth || row.date.slice(0, 7)) === budgetMonth &&
-          row.amount > 0 && !internal(row) && (row.owner || 'me') === schedule.owner &&
-          (row.cycleId === schedule.id || (cents(row.amount) === schedule.amountCents && Math.abs(daysBetween(date, row.date)) <= 5)));
+        const duplicate = transactions.some(row => {
+          if ((row.budgetMonth || monthOf(row)) !== budgetMonth || row.amount <= 0 || internal(row) ||
+            kind(row) === 'refund' || (row.owner || 'me') !== schedule.owner) return false;
+          if (row.cycleId) return row.cycleId === schedule.id;
+          const distance = Math.abs(daysBetween(date,row.date));
+          if (row.nominalDay && schedule.nominal && row.nominalDay !== schedule.nominal) return false;
+          const identifiedSalary = row.category === 'salario' || normalizedName(row) === normalizedName({desc:schedule.name});
+          return distance <= 5 && (cents(row.amount) === schedule.amountCents ||
+            (identifiedSalary && (row.date === date || row.nominalDay === schedule.nominal)));
+        });
         if (!duplicate) rows.push({ id: 'salary_' + schedule.id + '_' + month, desc: schedule.name,
           date, amount: schedule.amountCents / 100, kind: 'income', category: 'salario', owner: schedule.owner,
-          cycleId: schedule.id, budgetMonth, estimated: true, status: 'planned' });
+          cycleId: schedule.id, budgetMonth, recurrence:'monthly', estimated: true, status: 'planned' });
       }
     }
     return rows;
+  }
+  function estimatedReceipts(state,today,until,recorded) {
+    const recurring = legacyMonthlyReceipts(state,today,until,recorded);
+    return [...recurring,...salaryEstimates(state,today,until,[...recorded,...recurring])];
   }
   function cashWindow({ current, today, entries }, through) {
     let end = current, lowest = current, lowestDate = today, outflow = 0, inflow = 0;
@@ -193,7 +285,7 @@
       id: 'trip_' + item.id, desc: trip.name + ' · ' + item.name, amount: -item.amountCents / 100,
       date: item.date, owner: trip.owner || 'me', kind: 'travel', status: 'planned'
     })));
-    const optional = estimates ? salaryEstimates(state, today, until, recorded) : [];
+    const optional = estimates ? estimatedReceipts(state,today,until,recorded) : [];
     const future = [...recorded.filter(row => !realized(row, today)), ...invoiceEntries(state),
       ...agreements(state), ...optional, ...travel]
       .filter(row => validDate(row.date))
@@ -212,7 +304,7 @@
     const margin = Math.max(0, Number(state.v2?.marginCents) || 0);
     const pendingBalance = (state.v2?.reconciliations || []).some(row => !row.superseded && row.remainingCents &&
       (row.owner === scope || scope === 'combined'));
-    return { ...window, opening, current, today, running, actual, entries, firstDeficit, recovery, nextIncome,
+    return { ...window, opening, current, today, running, actual, entries, estimatedReceipts:optional, firstDeficit, recovery, nextIncome,
       safe: pendingBalance ? 0 : Math.max(0, window.lowest - margin), margin, scope };
   }
   function closingBalances({ opening, today, actual, running, entries }, dates) {
@@ -236,6 +328,12 @@
       const amount = unit(row, scope);
       if (amount > 0 && kind(row) !== 'refund') totals[realized(row, today) ? 'income' : 'expected'] += amount;
       else totals[realized(row, today) ? 'expense' : 'plannedExpense'] += amount;
+    }
+    const through = monthEnd(month + '-01');
+    if (through >= today) {
+      const recorded = (state.transactions || []).filter(row=>validDate(row.date)).sort(compare);
+      totals.expected += estimatedReceipts(state,today,through,recorded)
+        .filter(row=>(row.budgetMonth || monthOf(row))===month).reduce((sum,row)=>sum+unit(row,scope),0);
     }
     return totals;
   }
@@ -369,7 +467,7 @@
         estimated: entries.filter(row => row.estimated).reduce((sum, row) => sum + row.amountCents, 0) };
     });
   }
-  return { cents, brl, validDate, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
+  return { cents, brl, validDate, monthlyDate, monthlyPlannedRows, installmentPlannedRows, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
     cardInstallments, invoiceEntries, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
     cashWindow, closingBalances, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan, wealthHistory, months };
 });

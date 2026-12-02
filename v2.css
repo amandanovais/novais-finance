@@ -207,3 +207,5 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .reserve-row strong { font-variant-numeric:tabular-nums; }
 .reserve-row button { font-size:.86rem; }
 .reserve-row small { color:var(--text3); }
+.recurrence-note { color:var(--text3); font-size:.78rem; line-height:1.45; margin:.4rem 0 .65rem; }
+.recurrence-option { color:var(--text2); font-size:.85rem; line-height:1.4; }
