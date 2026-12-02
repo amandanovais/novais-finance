@@ -32,6 +32,12 @@ Todos os recortes partem do mesmo saldo bancário e da mesma sequência de lanç
 
 As projeções incluem entradas previstas e estimadas, despesas cadastradas, faturas, acordos e compromissos de viagem. Uma saída já vinculada por cartão, mês da fatura e titular reduz só a parte virtual correspondente, inclusive quando a marca antiga de baixa estiver ausente. Lançamentos avulsos sem vínculo não são deduplicados por descrição ou valor, pois podem representar despesas diferentes.
 
+### Plano da reserva
+
+Abra **Mais → Investimentos → Abrir plano da reserva**. Marque os investimentos elegíveis no campo “Faz parte da reserva de emergência”. A previsão usa o fluxo da sua conta até o fim da projeção de 12 meses, sugere saques para cobrir o negativo e indica qualquer falta que exceda a reserva disponível acima do piso. As devoluções sugeridas preservam a margem de segurança e consideram as contas dos dias seguintes. O plano assume que os ativos marcados podem ser resgatados a tempo.
+
+O valor real em aberto é calculado pelos resgates realizados da reserva menos as devoluções registradas, em ordem cronológica. Aportes comuns não abatem esse valor. Para um aporte que já conste do extrato, use **Histórico da reserva → Marcar como devolução**. Isso só classifica o aporte existente. Registrar uma movimentação realizada pelo plano exige confirmação e atualiza o extrato e o investimento em conjunto.
+
 ## Entregas por etapa
 
 | Etapa | Entrega, arquivos e validação |

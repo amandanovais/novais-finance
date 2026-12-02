@@ -256,6 +256,55 @@ async function main() {
       await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-extrato-celular.png'),animations:'disabled'});
     }
 
+    // Sugestões usam o fluxo de caixa e só produzem movimentos após confirmação.
+    await b.evaluate(()=>firebase.database().ref(dbPath).update({
+      initialBalance:-150,
+      transactions:{ reserveIncome:{id:'reserveIncome',date:'2026-12-05',amount:350,desc:'Recebimento previsto',
+        owner:'me',category:'salario',type:'income',status:'planned',confirmed:false} },
+      investMovements:null,
+      investments:{ reserve:{id:'reserve',name:'Reserva fictícia',amount:600,isReserve:true,startDate:'2026-08-02'} },
+      v2:{version:1,marginCents:5000,reserveCents:20000}
+    }));
+    await a.waitForFunction(()=>S.initialBalance===-150);
+    await nav.getByRole('button',{name:'Mais',exact:true}).click();
+    await a.getByRole('button',{name:'Investimentos',exact:true}).click();
+    await a.getByRole('button',{name:'Abrir plano da reserva'}).click();
+    const schedule = a.locator('#v2ReserveSteps .workspace-list');
+    assert.match(await schedule.innerText(),/4 Dez 2026.*Saque sugerido\s+R\$\s150,00/s);
+    assert.match(await schedule.innerText(),/5 Dez 2026.*Devolução sugerida\s+R\$\s150,00/s);
+    assert.equal(await b.evaluate(()=>S.investMovements.length),0);
+    if (process.env.NOVAIS_CAPTURE_DIR) await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-reserva-celular.png'),animations:'disabled'});
+
+    const form = a.locator('#v2ReserveForm');
+    await schedule.getByRole('button',{name:'Preencher registro de hoje'}).click();
+    await form.locator('select[name=invest]').selectOption('reserve');
+    assert.equal(await form.locator('input[name=amount]').inputValue(),'150');
+    await form.getByRole('button',{name:'Revisar movimentação'}).click();
+    await a.getByRole('dialog').waitFor();
+    assert.equal(await b.evaluate(()=>S.investMovements.length),0);
+    await confirm(a);
+    await b.waitForFunction(()=>S.investMovements.some(row=>row.reserveWithdrawal === true));
+    assert.match(await a.locator('#v2ReserveSummary').innerText(),/Já sacado e ainda a devolver\s+R\$\s150,00/);
+    assert.doesNotMatch(await schedule.innerText(),/Saque sugerido/);
+
+    await Promise.all([a,b].map(page=>page.clock.setFixedTime(new Date(2026,11,5,12))));
+    await b.evaluate(()=>firebase.database().ref(dbPath+'/transactions/reserveIncome').update({confirmed:true,status:'realized'}));
+    await a.waitForFunction(()=>S.transactions.some(row=>row.id==='reserveIncome' && row.confirmed));
+    await schedule.getByRole('button',{name:'Preencher registro de hoje'}).click();
+    assert.equal(await form.locator('select[name=kind]').inputValue(),'aport');
+    await form.getByRole('button',{name:'Revisar movimentação'}).click();
+    await confirm(a);
+    await b.waitForFunction(()=>S.investMovements.some(row=>row.reserveRepayment === true));
+    assert.match(await a.locator('#v2ReserveSummary').innerText(),/Já sacado e ainda a devolver\s+R\$\s0,00/);
+    await a.getByText('Ver movimentações',{exact:true}).click();
+    assert.match(await a.locator('#v2ReserveHistory').innerText(),/Valor abatido.*150,00/);
+    const balance = await b.evaluate(()=>curBal());
+    await a.getByRole('button',{name:'Voltar a aporte comum'}).click();
+    await confirm(a);
+    await b.waitForFunction(()=>S.investMovements.every(row=>!row.reserveRepayment));
+    assert.equal(await b.evaluate(()=>curBal()),balance);
+    assert.match(await a.locator('#v2ReserveSummary').innerText(),/Já sacado e ainda a devolver\s+R\$\s150,00/);
+
     const unauth = await fetch('http://127.0.0.1:9000/users/'+uid+'.json?ns=demo-novais-default-rtdb');
     assert.equal(unauth.status,401);
     const other = await emulate({});
@@ -264,7 +313,7 @@ async function main() {
     assert.equal(rejected,true);
     assert.deepEqual(errors,[]);
     assert.deepEqual(external,[]);
-    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato e responsividade verificados.');
+    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato, plano da reserva e responsividade verificados.');
   } finally {
     await browser?.close();
     server.close();

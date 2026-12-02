@@ -6,7 +6,7 @@ window.V2 = (() => {
   const money = value => fmt(value / 100);
   const uuid = () => crypto.randomUUID();
   const labels = { me: 'Minha conta', partner: 'Conta da parceira', combined: 'Casal consolidado', joint: 'Conta conjunta', shared: 'Compartilhado' };
-  const shortcuts = { Reconcile:'Atualizar meu saldo', Plan:'Ver fluxo de caixa', Cards:'Cartões', Assistant:'Meu assistente financeiro', Invest:'Investimentos', Signals:'Alertas' };
+  const shortcuts = { Reconcile:'Atualizar meu saldo', Plan:'Ver fluxo de caixa', Cards:'Cartões', Assistant:'Meu assistente financeiro', Invest:'Investimentos', Reserve:'Plano da reserva', Signals:'Alertas' };
   const periods = { monthly: 'Mês', weekly: 'Semana', cycle: 'Ciclo' };
   const horizon = () => F.monthEnd(F.plusMonths(td(), 11));
   const p = () => S.v2 || {};
@@ -152,6 +152,7 @@ window.V2 = (() => {
           ${cash.firstDeficit ? '<p class="home-note home-warning">Primeiro saldo negativo em <strong>' + exactDate(cash.firstDeficit.date) + '</strong></p>' : ''}
           <div class="workspace-actions">
             ${button('Ver projeção mês a mês', 'planPanel', 'Forecast')}
+            ${cash.needed ? button('Plano da reserva', 'shortcut', 'Reserve') : ''}
             ${cash.needed ? button('Ver mês do menor saldo', 'forecastMonth', cash.lowestDate.slice(0,7)) : ''}
           </div>
           <details class="home-math">
@@ -323,12 +324,62 @@ window.V2 = (() => {
     return result;
   }
   function reserveState() {
-    const ids = new Set(S.investments.filter(row => row.isReserve || ['reserva','emergencia'].includes(row.type)).map(row => row.id));
+    const ids = new Set(S.investments.filter(F.isReserveInvestment).map(row => row.id));
     const invested = F.cents(getTotalInvested());
     const reserve = S.investments.filter(row => ids.has(row.id)).reduce((sum,row)=>sum+F.cents(getInvestmentCurrentAmount(row)),0);
     const withdrawals = S.investMovements.filter(row => ids.has(row.investmentId) && row.type === 'withdraw' &&
       row.date.slice(0,7) === td().slice(0,7) && row.date <= td());
     return { invested, reserve, withdrawals };
+  }
+
+  function renderReservePlanner() {
+    const today = td();
+    const until = horizon();
+    const plan = F.reservePlan(S,today,until);
+    const assets = S.investments.filter(asset => F.isReserveInvestment(asset) && (asset.owner || 'me') === 'me');
+    const names = new Map(S.investments.map(asset=>[String(asset.id),asset.name]));
+    choices(byId('v2ReserveInvestment'),[['','Selecione'],...assets.map(asset=>[String(asset.id),asset.name])]);
+    byId('v2ReserveForm').elements.date.max = today;
+    byId('v2ReserveForm').querySelector('button[type=submit]').disabled = !assets.length;
+    set('v2ReserveSummary', metric([
+      ['Já sacado e ainda a devolver',money(plan.pending)],['Saldo da reserva identificada',money(plan.reserve)],
+      ['Disponível acima da reserva protegida',money(plan.available)],['Piso protegido',money(plan.floor)]
+    ]) + (!assets.length ? '<p>Em Investimentos, edite o investimento com liquidez e marque “Faz parte da reserva de emergência”.</p>' : ''));
+
+    const timeline = plan.steps.map(step=> {
+      const title = step.type==='repay' ? 'Devolução sugerida' : step.amount ? 'Saque sugerido' : 'Falta sem cobertura';
+      const amount = step.amount || step.uncovered;
+      return '<div class="reserve-row"><span>' + text(dateFmt(step.date)) + ' · ' + text(title) +
+        '</span><strong>' + text(money(amount)) + '</strong></div>' +
+        (step.amount && step.uncovered ? '<p class="workspace-danger">Falta sem cobertura ' + text(money(step.uncovered)) + '</p>' : '') +
+        (step.amount && step.date===today ? button('Preencher registro de hoje','reserveToday',step.type) : '');
+    });
+    set('v2ReserveSteps', '<p>Previsão para sua conta até ' + text(dateFmt(until)) + '.</p>' +
+      (plan.uncovered ? '<p class="workspace-danger">Maior falta sem cobertura ' + text(money(plan.uncovered)) + '.</p>' : '') +
+      (plan.reconciliationPending ? '<p>As sugestões de devolução voltam após resolver a pendência de conciliação.</p>' : '') +
+      list(timeline,'Nenhum saque ou devolução sugerido neste período.') + metric([
+        ['Total de saques sugeridos',money(plan.withdrawn)],['Total de devoluções sugeridas',money(plan.repaid)],
+        ['Ainda a devolver no fim da previsão',money(plan.remaining)]
+      ]));
+
+    set('v2ReserveHistory',list(plan.history.toReversed().map(row=>{
+      const description = row.type==='withdraw' ? 'Saque' : row.reserveRepayment ? 'Devolução' : 'Aporte';
+      return '<div class="reserve-row"><span><strong>' + text(description) + '</strong> · ' + text(names.get(String(row.investmentId)) || 'Investimento') +
+        ' · <small>' + text(dateFmt(row.date)) + '</small></span><strong>' + text(money(F.cents(row.amount))) + '</strong></div>' +
+        ((row.type==='aport' && row.reserveRepayment) ? '<p>Valor abatido do que faltava devolver ' + text(money(row.repaid)) + '.</p>' : '') +
+        (row.type==='aport' ? button(row.reserveRepayment ? 'Voltar a aporte comum' : 'Marcar como devolução','reserveClassify',row.id) : '');
+    }),'Nenhuma movimentação registrada na reserva.'));
+  }
+
+  async function classifyReserveRepayment(id) {
+    const expected = snapshot(), state = Store.decode(expected);
+    const row = F.reservePlan(state,td(),horizon()).history.find(item=>String(item.id)===id && item.type==='aport');
+    if (!row) throw new Error('Aporte da reserva não encontrado.');
+    const movement = state.investMovements.find(item=>String(item.id)===id);
+    if (row.reserveRepayment) delete movement.reserveRepayment;
+    else movement.reserveRepayment=true;
+    preview([(row.reserveRepayment ? 'Voltar a aporte comum' : 'Marcar como devolução') + ' · ' +
+      money(F.cents(row.amount)) + ' · ' + dateFmt(row.date)],()=>saveState(state,expected));
   }
 
   function renderProtect() {
@@ -488,6 +539,7 @@ window.V2 = (() => {
     if (!current) return;
     if (current === 'pageHome') { dashboard(); return; }
     if (current === 'pageCards') return;
+    if (current === 'pageReserve') { renderReservePlanner(); return; }
     if (current === 'pageMore') {
       renderShortcuts();
       const form=byId('v2JointForm');
@@ -651,7 +703,7 @@ window.V2 = (() => {
       ['id','name','startDate','originalAmount','installmentAmount','totalInstallments','paidInstallments','withheldInNetSalary']);
     if (selected.has('investments')) {
       context.investments = select(state.investments,['id','name','type','amount','startDate','rate','isReserve']);
-      context.investmentMovements = select(state.investMovements,['id','investmentId','type','amount','date'],true);
+      context.investmentMovements = select(state.investMovements,['id','investmentId','type','amount','date','reserveWithdrawal','reserveRepayment'],true);
     }
     if (selected.has('budgets')) { context.budgets = state.budgets; context.envelopes = envelopes(); }
     if (selected.has('goals')) context.goals = select(state.objectives,['id','name','targetAmount','currentAmount','monthlyAmount','deadline','owner']);
@@ -771,6 +823,17 @@ window.V2 = (() => {
       else if (id === 'More' || Object.hasOwn(shortcuts,id)) goPage(id);
     },
     planPanel:openPlan,
+    reserveClassify:classifyReserveRepayment,
+    reserveToday:type=>{
+      const today=td();
+      const step=F.reservePlan(S,today,horizon()).steps.find(row=>row.date===today && row.type===type && row.amount);
+      if (!step) return;
+      const form=byId('v2ReserveForm');
+      form.elements.kind.value=type==='withdraw'?'withdraw':'aport';
+      form.elements.amount.value=step.amount/100;
+      form.elements.date.value=today;
+      form.elements.invest.focus();
+    },
     forecastMonth:month=>{
       byId('v2CashMonth').value = month;
       openPlan('Cash');
@@ -853,6 +916,19 @@ window.V2 = (() => {
     byId(id).addEventListener('submit',event=>{ event.preventDefault(); void guarded(()=>task(event.currentTarget)); });
   }
   submit('v2ContextForm', exportContext);
+  submit('v2ReserveForm', form=>{
+    const investmentId=value(form,'invest'), movement=value(form,'kind'), date=value(form,'date');
+    const notes=value(form,'notes').trim();
+    const investment=S.investments.find(row=>String(row.id)===investmentId);
+    if (!F.isReserveInvestment(investment) || (investment.owner || 'me')!=='me')
+      throw new Error('Selecione um investimento da sua reserva.');
+    return local([{type:'investmentMove',investmentId,movement,date,amountCents:amount(form),
+      reserveRepayment:movement==='aport',...(notes?{desc:notes}:{})}],{review:true,onSuccess:()=>{
+      form.elements.amount.value='';
+      form.elements.notes.value='';
+      showToast('Movimentação registrada no extrato e na reserva.');
+    }});
+  });
   submit('v2JointForm',async form=>{
     const expected=snapshot(), state=Store.decode(expected), balance=amount(form,'balance');
     const name=value(form,'name').trim()||labels.joint;
@@ -969,6 +1045,7 @@ window.V2 = (() => {
   byId('v2ContextForm').elements.until.value=F.monthEnd(td());
   byId('v2CashMonth').value=td().slice(0,7);
   byId('v2BuyForm').elements.date.value=td();
+  byId('v2ReserveForm').elements.date.value=td();
   byId('v2ReconcileItem').elements.date.value=td();
   if (localStorage.getItem('novais_private')==='1') togglePrivacy();
   function clearSession() {
@@ -976,6 +1053,8 @@ window.V2 = (() => {
     if (byId('v2ReviewDialog').open) byId('v2ReviewDialog').close();
     for (const id of ['v2BuyResult','v2IncomeResult','v2ReconcileItems','v2ReconcileTotals','v2ReconcileHistory',
       'v2ReviewList','v2History','v2StatementRows','v2AssistantMessage']) byId(id).replaceChildren();
+    byId('v2ReserveForm').reset();
+    byId('v2ReserveForm').elements.date.value=td();
     byId('v2Reconcile').reset();
     byId('v2ReconcileItem').reset();
     byId('v2ReconcileItem').elements.date.value=td();

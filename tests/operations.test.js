@@ -124,3 +124,19 @@ test('pagamento de cartão da conta conjunta elimina a obrigação e baixa apena
   assert.equal(F.ledger(state,today,today,{scope:'me'}).current,404263);
   assert.equal(state.cardInvoicesPaid[0].txIdJoint,'v2_op-1_joint');
 });
+
+test('saque e devolução registrados mantêm o histórico da reserva e conciliam o extrato',async()=>{
+  const source={...original,investments:[{id:'asset',name:'Reserva',amount:500,isReserve:true}]};
+  const withdraw=operation('investmentMove',{investmentId:'asset',movement:'withdraw',amountCents:15000,date:today});
+  const afterWithdraw=(await prepare(source,await envelope(source,[withdraw]))).state;
+  assert.equal(F.reservePlan(afterWithdraw,today,'2026-06-30').pending,15000);
+  assert.equal(afterWithdraw.investMovements[0].reserveWithdrawal,true);
+  const later='2026-06-09';
+  const back=operation('investmentMove',{investmentId:'asset',movement:'aport',amountCents:10000,date:later,reserveRepayment:true},'op-2');
+  const file=await envelope(afterWithdraw,[back],'batch-2');
+  const replay=await prepare(afterWithdraw,await envelope(afterWithdraw,[{...back,date:today}],'batch-2'));
+  assert.equal(replay.state.investMovements[1].reserveRepayment,true);
+  assert.equal(F.reservePlan(replay.state,today,'2026-06-30').pending,5000);
+  assert.equal(F.ledger(replay.state,today,today).current,409263);
+  await assert.rejects(prepare(afterWithdraw,file),/inválida/);
+});

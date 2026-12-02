@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261202-extrato"></script>
-<script src="./js/storage.js?v=20261202-extrato"></script>
-<script src="./js/operations.js?v=20261202-extrato"></script>
-<script src="./js/statements.js?v=20261202-extrato"></script>
+<script src="./js/finance.js?v=20261202-reserva"></script>
+<script src="./js/storage.js?v=20261202-reserva"></script>
+<script src="./js/operations.js?v=20261202-reserva"></script>
+<script src="./js/statements.js?v=20261202-reserva"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -659,7 +659,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261202-extrato">
+<link rel="stylesheet" href="./v2.css?v=20261202-reserva">
 </head>
 <body data-theme="dark">
 
@@ -833,6 +833,13 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
      INVESTIMENTOS (NOVO)
 ════════════════════════════════════════ -->
 <div class="page" id="pageInvest">
+  <div class="workspace-page reserve-invest-link">
+    <article class="workspace-card reserve-plan-card">
+      <h2>Plano da reserva</h2>
+      <p>Veja quando sacar para cobrir o negativo e quando devolver.</p>
+      <button type="button" onclick="goPage('Reserve')">Abrir plano da reserva</button>
+    </article>
+  </div>
   <div id="investContent"></div>
 </div>
 
@@ -1132,7 +1139,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     <article class="workspace-card"><h2>Lista de desejos</h2><p>Compras não essenciais podem ficar em reflexão por 72 horas.</p><div id="v2Wishes"></div></article>
   </div>
   <div id="v2Protect" hidden>
-    <article class="workspace-card"><h2>Reserva e recuperação</h2><div id="v2Recovery"></div><button type="button" id="v2RecoveryToggle" onclick="toggleModoAperto()"></button><button type="button" onclick="goPage('Invest')">Ver investimentos</button></article>
+    <article class="workspace-card"><h2>Reserva e recuperação</h2><button type="button" onclick="goPage('Reserve')">Abrir plano da reserva</button><div id="v2Recovery"></div><button type="button" id="v2RecoveryToggle" onclick="toggleModoAperto()"></button><button type="button" onclick="goPage('Invest')">Ver investimentos</button></article>
     <article class="workspace-card"><h2>Viagens</h2><div id="v2Trips"></div>
       <form id="v2TripForm" class="workspace-fields"><label>Destino<input name="name" maxlength="120" required></label>
         <label>Início da viagem<input name="date" type="date" required></label>
@@ -1153,6 +1160,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   <div class="workspace-menu">
     <button onclick="goPage('Assistant')">ChatGPT — Meu assistente financeiro</button><button onclick="goPage('Reconcile')">Atualizar meu saldo</button>
     <button onclick="goPage('Acordos')">Acordos</button><button onclick="goPage('Invest')">Investimentos</button>
+    <button onclick="goPage('Reserve')">Plano da reserva</button>
     <button onclick="goPage('Couple')">Casal</button><button onclick="goPage('Closing')">Fechamento mensal</button>
     <button onclick="goPage('Analytics')">Relatórios</button><button onclick="goPage('Signals')">Alertas e assinaturas</button>
     <button onclick="goPage('Settings')">Configurações e backup</button><button onclick="goPage('Statements')">Importar extrato CSV ou OFX</button>
@@ -1166,6 +1174,41 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     </form>
   </article>
   <article class="workspace-card workspace-shortcuts"><h2>Atalhos do Início</h2><form id="v2Shortcuts"><div id="v2ShortcutOptions" class="workspace-fields"></div><button type="submit">Salvar atalhos</button></form></article>
+</section>
+<section class="page workspace-page" id="pageReserve" aria-labelledby="reserveTitle">
+  <header class="workspace-heading">
+    <h1 id="reserveTitle">Plano da reserva</h1>
+    <p>Acompanhe os saques para cobrir o negativo e as devoluções quando voltar a sobrar dinheiro na sua conta.</p>
+    <button type="button" onclick="goPage('Invest')">Ver investimentos</button>
+  </header>
+  <article class="workspace-card">
+    <h2>Previsão de saques e devoluções</h2>
+    <div id="v2ReserveSteps"></div>
+    <details><summary>Como a previsão funciona</summary>
+      <p>O plano cobre só o negativo, até o valor disponível acima da reserva protegida. Ele sugere devolver apenas o que sobra depois de considerar as contas e a margem de segurança até o fim da projeção de 12 meses.</p>
+      <p>Confirme a liquidez e o prazo de resgate no seu banco. As sugestões são recalculadas com o extrato e não movimentam dinheiro.</p>
+    </details>
+  </article>
+  <article class="workspace-card reserve-plan-card">
+    <h2>Quanto falta devolver</h2>
+    <div id="v2ReserveSummary"></div>
+  </article>
+  <article class="workspace-card">
+    <h2>Registrar movimentação realizada</h2>
+    <form id="v2ReserveForm" class="workspace-fields">
+      <label>Tipo<select name="kind"><option value="withdraw">Saque da reserva</option><option value="aport">Devolução à reserva</option></select></label>
+      <label>Investimento da reserva<select name="invest" id="v2ReserveInvestment" required></select></label>
+      <label>Valor (R$)<input name="amount" type="number" min=".01" step=".01" required></label>
+      <label>Data da movimentação<input name="date" type="date" required></label>
+      <label>Motivo (opcional)<input name="notes" maxlength="160"></label>
+      <button type="submit">Revisar movimentação</button>
+    </form>
+  </article>
+  <article class="workspace-card">
+    <h2>Histórico da reserva</h2>
+    <p>Resgates de investimentos marcados como reserva entram no controle. Você pode classificar aportes antigos como devolução aqui.</p>
+    <details><summary>Ver movimentações</summary><div id="v2ReserveHistory"></div></details>
+  </article>
 </section>
 <section class="page workspace-page" id="pageAssistant" aria-labelledby="assistantTitle">
   <header class="workspace-heading"><h1 id="assistantTitle">ChatGPT — Meu assistente financeiro</h1><p>Escolha o contexto, baixe o arquivo e anexe-o a uma conversa no ChatGPT. Revise as operações sugeridas aqui antes de aplicá-las.</p></header>
@@ -1568,6 +1611,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     <div class="form-group"><label class="form-label">Data</label><input class="form-input" id="moveDate" type="date"></div>
   </div>
   <div class="form-group"><label class="form-label">Notas (opcional)</label><input class="form-input" id="moveNotes" placeholder="Observação..."></div>
+  <label id="moveReserveReturnLabel" class="form-group" hidden><input id="moveReserveReturn" type="checkbox"> Este aporte devolve dinheiro à reserva</label>
   <input type="hidden" id="moveInvestId" value="">
   <button class="btn-primary" onclick="saveInvestMove()">Confirmar</button>
 </div></div>
@@ -4435,6 +4479,8 @@ function renderInvestPage(){
   const total  =getTotalInvested();
   const yield_ =getTotalMonthlyYield();
   const emgTgt =getEmergencyFundTarget();
+  const reserve = S.investments.filter(F.isReserveInvestment)
+    .reduce((sum, inv)=>sum+F.investmentAmount(S, inv, td()),0)/100;
   const suggest=getInvestSuggestion();
 
   // Resumo
@@ -4450,14 +4496,14 @@ function renderInvestPage(){
 
   // Reserva de emergência
   if(emgTgt>0){
-    const pct=Math.min(100,(total/emgTgt)*100);
+    const pct=Math.min(100,(reserve/emgTgt)*100);
     const clr=pct>=100?'var(--green)':pct>=50?'var(--yellow)':'var(--red)';
     html+=`<div class="invest-emergency">
       <div class="invest-emergency-label">🛡️ Reserva de emergência (meta: ${fmt(emgTgt)})</div>
       <div class="invest-emergency-bar"><div class="invest-emergency-fill" style="width:${pct}%"></div></div>
       <div style="display:flex;justify-content:space-between;font-size:11px;margin-top:4px">
-        <span style="color:${clr};font-weight:700">${pct.toFixed(0)}% — ${fmt(total)}</span>
-        <span style="color:var(--text3)">${pct>=100?'✅ Meta atingida!':'Faltam '+fmt(emgTgt-total)}</span>
+        <span style="color:${clr};font-weight:700">${pct.toFixed(0)}% — ${fmt(reserve)}</span>
+        <span style="color:var(--text3)">${pct>=100?'✅ Meta atingida!':'Faltam '+fmt(emgTgt-reserve)}</span>
       </div>
     </div>`;
   }
@@ -4485,7 +4531,7 @@ function renderInvestPage(){
           <div class="invest-icon" style="background:${type.bg}">${htmlText(inv.emoji||'📈')}</div>
           <div>
             <div class="invest-name">${htmlText(inv.name)}</div>
-            <div class="invest-type-badge" style="background:${type.bg};color:${htmlText(type.color)}">${type.label}</div>
+            <div class="invest-type-badge" style="background:${type.bg};color:${htmlText(type.color)}">${type.label}${F.isReserveInvestment(inv) ? ' · Reserva' : ''}</div>
           </div>
         </div>
         <div class="invest-body">
@@ -4560,6 +4606,8 @@ function deleteInvestment(){
 }
 function setMoveType(t){
   investMoveType=t;
+  const inv=S.investments.find(row=>String(row.id)===document.getElementById('moveInvestId').value);
+  document.getElementById('moveReserveReturnLabel').hidden = t!=='aport' || !F.isReserveInvestment(inv);
   document.getElementById('moveTypeAport').className   ='type-btn'+(t==='aport'?   ' act-in':'');
   document.getElementById('moveTypeWithdraw').className='type-btn'+(t==='withdraw'?' act-out':'');
 }
@@ -4570,6 +4618,7 @@ function openInvestMove(investId){
     Valor atual: <strong>${fmt(getInvestmentCurrentAmount(inv))}</strong> · ${(INVEST_TYPES[inv.type]||INVEST_TYPES.outros).label}`;
   document.getElementById('moveAmount').value='';document.getElementById('moveDate').value=td();document.getElementById('moveNotes').value='';
   document.getElementById('moveInvestId').value=investId;
+  document.getElementById('moveReserveReturn').checked=false;
   setMoveType('aport');openModal('investMoveModal');
 }
 function saveInvestMove(){
@@ -4578,15 +4627,19 @@ function saveInvestMove(){
   const date  =document.getElementById('moveDate').value;
   const notes =document.getElementById('moveNotes').value.trim();
   if (S.modoAperto && investMoveType === 'withdraw' && !notes) return showToast('Informe o motivo do resgate.');
-  if(!investId||isNaN(amount)||amount<=0||!date){alert('Preencha valor e data!');return;}
+  const inv=S.investments.find(x=>String(x.id)===investId);
+  if(!inv||!Number.isFinite(amount)||amount<=0||!F.validDate(date)){alert('Preencha valor e data!');return;}
+  const reserve = F.isReserveInvestment(inv);
+  const reserveRepayment = reserve && investMoveType==='aport' && document.getElementById('moveReserveReturn').checked;
   const investmentMoveId = genId();
-  S.investMovements.push({id:investmentMoveId,investmentId:investId,type:investMoveType,amount,date,notes,createdAt:Date.now()});
+  S.investMovements.push({id:investmentMoveId,investmentId:investId,type:investMoveType,amount,date,notes,createdAt:Date.now(),
+    ...(reserve && investMoveType==='withdraw' ? {reserveWithdrawal:true} : {}),
+    ...(reserveRepayment ? {reserveRepayment:true} : {})});
   // Lança transação no extrato (aporte sai do saldo, resgate entra)
-  const inv=S.investments.find(x=>x.id===investId);
   S.transactions.push({
     id:genId(),
     investmentMoveId, kind: investMoveType === 'aport' ? 'contribution' : 'withdrawal',
-    desc:investMoveType==='aport'?`Aporte: ${inv?.name||'Investimento'}`:`Resgate: ${inv?.name||'Investimento'}`,
+    desc:investMoveType==='aport'?`${reserveRepayment?'Devolução à reserva':'Aporte'}: ${inv.name}`:`Resgate: ${inv?.name||'Investimento'}`,
     amount:investMoveType==='aport'?-amount:amount,
     date,type:investMoveType==='aport'?'expense':'income',
     category:'investimento',recurrence:'none',notes,
@@ -5265,6 +5318,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261202-extrato"></script>
+<script src="./js/workspace.js?v=20261202-reserva"></script>
 </body>
 </html>

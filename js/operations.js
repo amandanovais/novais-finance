@@ -12,7 +12,7 @@
     createInstallment: ['cardId', 'desc', 'amountCents', 'date', 'category', 'owner', 'splitMe', 'installments'],
     reconcile: ['owner', 'targetCents', 'date', 'items'],
     transfer: ['owner', 'toOwner', 'desc', 'amountCents', 'date'],
-    investmentMove: ['owner', 'investmentId', 'movement', 'desc', 'amountCents', 'date'],
+    investmentMove: ['owner', 'investmentId', 'movement', 'desc', 'amountCents', 'date', 'reserveRepayment'],
     createBudget: ['category', 'amountCents', 'period', 'thresholds'],
     createGoal: ['desc', 'amountCents', 'date', 'owner'],
     updatePlan: ['marginCents', 'weeklyCapCents', 'reserveCents', 'cycle']
@@ -190,14 +190,19 @@
       assert(investment && ['aport','withdraw'].includes(op.movement) && owner !== 'shared' && money(op.amountCents, 1) &&
         F.validDate(op.date) && op.date <= today, 'Movimentação de investimento inválida.');
       const isAport = op.movement === 'aport';
+      const reserve = F.isReserveInvestment(investment);
+      assert(op.reserveRepayment == null || (typeof op.reserveRepayment === 'boolean' &&
+        (!op.reserveRepayment || (isAport && reserve))), 'Devoluções precisam ser aportes a um investimento marcado como reserva.');
       const amount = isAport ? -op.amountCents : op.amountCents;
       const desc = (isAport ? 'Aporte: ' : 'Resgate: ') + investment.name;
       assert(isAport || !state.modoAperto || cleanText(op.desc), 'Informe o motivo do resgate no modo recuperação.');
       transaction(desc, amount, isAport ? 'contribution' : 'withdrawal', 'realized',
         { category: 'investimento', investmentMoveId: idFor(op), notes: op.desc }, '_cash');
       state.investMovements.push({ id: idFor(op), investmentId: investment.id, type: op.movement,
+        owner, ...(reserve && !isAport ? { reserveWithdrawal:true } : {}),
+        ...(op.reserveRepayment ? { reserveRepayment:true } : {}),
         date: op.date, amount: op.amountCents / 100, notes: op.desc, createdAt: now });
-      describe(isAport ? 'Aporte' : 'Resgate', investment.name, amount, op.date);
+      describe(op.reserveRepayment ? 'Devolução à reserva' : isAport ? 'Aporte' : 'Resgate', investment.name, amount, op.date);
     } else if (op.type === 'createBudget') {
       assert(op.category && money(op.amountCents, 1) && ['monthly','weekly','cycle'].includes(op.period), 'Orçamento inválido.');
       const thresholds = op.thresholds || [50,75,90,100];

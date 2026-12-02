@@ -262,6 +262,87 @@
       validDate(row.date) && row.date <= date).reduce((sum,row) =>
       sum + (row.type === 'withdraw' ? -1 : 1) * cents(row.amount), cents(asset.amount)));
   }
+  const isReserveInvestment = asset => asset && (asset.isReserve === true || ['reserva','emergencia'].includes(asset.type));
+  function reservePlan(state, today, through) {
+    const cash = ledger(state,today,through);
+    const assets = state.investments || [];
+    const active = assets.filter(asset => isReserveInvestment(asset) && (asset.owner || 'me') === 'me');
+    const assetById = new Map(assets.map(asset => [String(asset.id),asset]));
+    const linked = new Map((state.transactions || []).filter(row => row.investmentMoveId)
+      .map(row => [String(row.investmentMoveId),row]));
+    const moves = (state.investMovements || []).filter(row => validDate(row.date) && cents(row.amount) > 0 &&
+      (row.owner || linked.get(String(row.id))?.owner || 'me') === 'me' &&
+      (row.reserveWithdrawal === true || row.reserveRepayment === true || isReserveInvestment(assetById.get(String(row.investmentId)))))
+      .sort(compare);
+    let debt = 0;
+    function applyMovement(row) {
+      const amount = cents(row.amount);
+      const withdrawn = row.type === 'withdraw' ? amount : 0;
+      const repaid = row.type === 'aport' && row.reserveRepayment === true ? Math.min(debt, amount) : 0;
+      debt += withdrawn - repaid;
+      return { ...row, withdrawn, repaid, debt };
+    }
+    const history = moves.filter(row => row.date <= today).map(applyMovement);
+    const pending = debt;
+    const reserve = active.reduce((sum,asset) => sum + investmentAmount(state,asset,today),0);
+    const floor = Math.max(0, Number(state.v2?.reserveCents) || 0);
+    const scheduled = new Map();
+    let scheduledRepayments = 0;
+    for (const row of moves.filter(row => row.date > today && row.date <= through)) {
+      if (!scheduled.has(row.date)) scheduled.set(row.date,[]);
+      scheduled.get(row.date).push(row);
+      if (row.type==='aport' && row.reserveRepayment) scheduledRepayments += cents(row.amount);
+    }
+
+    const dates = Array.from({ length:daysBetween(today,through)+1 }, (_,i) => plusDays(today,i));
+    const balances = closingBalances(cash,dates);
+    const minimumAhead = new Map();
+    let minimum = Infinity;
+    for (const date of dates.toReversed()) {
+      minimum = Math.min(minimum,balances.get(date).balance);
+      minimumAhead.set(date,minimum);
+    }
+    const reconciliationPending = (state.v2?.reconciliations || []).some(row =>
+      row.owner === 'me' && !row.superseded && row.remainingCents);
+    let remainingReserve = reserve, adjustment = 0, withdrawn = 0, repaid = 0, uncovered = 0, previousGap = 0;
+    const steps = [];
+    for (const date of dates) {
+      for (const row of scheduled.get(date) || []) {
+        applyMovement(row);
+        if (row.type==='aport' && row.reserveRepayment) scheduledRepayments -= cents(row.amount);
+        if (active.some(asset => String(asset.id) === String(row.investmentId))) {
+          remainingReserve += cents(row.amount) * (row.type === 'withdraw' ? -1 : 1);
+        }
+      }
+      const balance = balances.get(date).balance;
+      const low = date === today ? Math.min(cash.current,balance) : balance;
+      const need = Math.max(0,-(low+adjustment));
+      const available = Math.max(0, remainingReserve-floor);
+      const draw = Math.min(need,available);
+      const gap = need-draw;
+      if (need) {
+        adjustment += draw;
+        remainingReserve -= draw;
+        debt += draw;
+        withdrawn += draw;
+        uncovered = Math.max(uncovered,gap);
+        if (draw || gap > previousGap) steps.push({ date, type:'withdraw', amount:draw, uncovered:gap, debt });
+      } else if (debt && !reconciliationPending) {
+        const spare = Math.max(0,minimumAhead.get(date)+adjustment-cash.margin);
+        const back = Math.min(Math.max(0,debt-scheduledRepayments),spare);
+        if (back) {
+          adjustment -= back;
+          remainingReserve += back;
+          debt -= back;
+          repaid += back;
+          steps.push({date,type:'repay',amount:back,debt});
+        }
+      }
+      previousGap = gap;
+    }
+    return { reserve, floor, available:Math.max(0,reserve-floor), pending, withdrawn, repaid,
+      uncovered, remaining:debt, history, steps, reconciliationPending };
+  }
   function wealthHistory(state, today, scope = 'me', count = 6) {
     return Array.from({length:count},(_,i) => {
       const end = i === count - 1 ? today : monthEnd(plusMonths(today,i-count+1));
@@ -290,5 +371,5 @@
   }
   return { cents, brl, validDate, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
     cardInstallments, invoiceEntries, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
-    cashWindow, closingBalances, monthly, categorySpend, noSpendDays, investmentAmount, wealthHistory, months };
+    cashWindow, closingBalances, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan, wealthHistory, months };
 });

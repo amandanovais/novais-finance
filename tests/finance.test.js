@@ -150,3 +150,65 @@ test('saldo no cabeçalho fecha cada dia com todas as movimentações da conta',
   // Um filtro pode ocultar datas e linhas. O cálculo continua usando o fluxo inteiro.
   assert.deepEqual(F.closingBalances(forecast,['2026-12-31']).get('2026-12-31'),days.get('2026-12-31'));
 });
+
+test('reserva cobre o negativo e sugere devoluções parciais sem provocar novo déficit',()=>{
+  const state={initialBalance:100,investments:[{id:'reserva',amount:600,isReserve:true}],v2:{marginCents:5000},transactions:[
+    tx('conta','2026-01-03',-250,{status:'planned'}),
+    tx('recebimento','2026-01-05',260,{status:'planned'}),
+    tx('conta2','2026-01-06',-100,{status:'planned'}),
+    tx('recebimento2','2026-01-07',140,{status:'planned'})
+  ]};
+  const plan=F.reservePlan(state,today,'2026-01-31');
+  assert.deepEqual(plan.steps.map(row=>[row.date,row.type,row.amount]),[
+    ['2026-01-03','withdraw',15000], ['2026-01-05','repay',11000], ['2026-01-07','repay',4000]
+  ]);
+  assert.equal(plan.pending,0);
+  assert.equal(plan.withdrawn,15000);
+  assert.equal(plan.repaid,15000);
+  assert.equal(plan.remaining,0);
+  assert.equal(state.investMovements,undefined);
+});
+
+test('reserva insuficiente protege o piso e não soma a mesma falta todos os dias',()=>{
+  const state={initialBalance:-200,investments:[{id:'reserva',amount:200,isReserve:true},{id:'cdb',amount:8000}],
+    v2:{reserveCents:15000}};
+  const plan=F.reservePlan(state,today,'2026-01-31');
+  assert.equal(plan.reserve,20000);
+  assert.equal(plan.available,5000);
+  assert.equal(plan.withdrawn,5000);
+  assert.equal(plan.uncovered,15000);
+  assert.equal(plan.steps.length,1);
+  assert.equal(plan.remaining,5000);
+});
+
+test('histórico separa resgates, aportes comuns e devoluções já feitas',()=>{
+  const date='2026-01-06';
+  const movement=(id,type,date,amount,flags)=>({id,investmentId:'reserva',type,date,amount,...flags});
+  const state={initialBalance:500,investments:[{id:'reserva',amount:1000,isReserve:true}],investMovements:[
+    movement('antigo','aport','2026-01-01',25,{reserveRepayment:true}),
+    movement('saque','withdraw','2026-01-02',100),
+    movement('aporte','aport','2026-01-03',50),
+    movement('volta','aport','2026-01-04',40,{reserveRepayment:true}),
+    movement('parceira','withdraw','2026-01-05',25,{owner:'partner'})
+  ]};
+  const plan=F.reservePlan(state,date,'2026-01-31');
+  assert.equal(plan.pending,6000);
+  assert.deepEqual(plan.history.map(row=>row.repaid),[0,0,0,4000]);
+  assert.equal(plan.repaid,6000);
+  assert.equal(plan.steps[0].date,date);
+  state.v2={reconciliations:[{owner:'me',remainingCents:1}]};
+  assert.equal(F.reservePlan(state,date,'2026-01-31').repaid,0);
+});
+
+test('devolução já programada não gera outra sugestão para o mesmo valor',()=>{
+  const state={initialBalance:300,investments:[{id:'reserva',amount:300,isReserve:true}],
+    investMovements:[
+      {id:'saque',investmentId:'reserva',type:'withdraw',date:'2025-12-31',amount:100},
+      {id:'devolucao',investmentId:'reserva',type:'aport',date:'2026-01-05',amount:100,reserveRepayment:true}
+    ],transactions:[tx('aporte','2026-01-05',-100,{kind:'contribution',investmentMoveId:'devolucao',status:'planned'})]};
+  const plan=F.reservePlan(state,today,'2026-01-31');
+  assert.equal(plan.pending,10000);
+  assert.equal(plan.repaid,0);
+  assert.equal(plan.remaining,0);
+  assert.equal(plan.steps.length,0);
+});

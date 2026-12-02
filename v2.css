@@ -200,3 +200,10 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
   .home-feature-links button, .plan-tabs button { text-align:center; padding-inline:.5rem; }
   .forecast-scroll-hint { display:block; }
 }
+.reserve-invest-link { padding-bottom:0; }
+.reserve-plan-card { border-color:var(--border2); background:var(--home-outlook-bg); }
+.reserve-plan-card button { background:var(--purple-bg); color:var(--purple2); }
+.reserve-row { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.45rem; }
+.reserve-row strong { font-variant-numeric:tabular-nums; }
+.reserve-row button { font-size:.86rem; }
+.reserve-row small { color:var(--text3); }
