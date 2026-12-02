@@ -72,6 +72,7 @@ window.V2 = (() => {
   function dashboard() {
     const today = td();
     const cash = cashForecast();
+    const credit = F.cardBuyingPower(S,today,cash.through,cash);
     const month = F.cashWindow(cash, F.monthEnd(today));
     const next = cash.nextIncome;
     const short = F.cashWindow(cash, next?.date || month.through);
@@ -118,6 +119,8 @@ window.V2 = (() => {
             ${focus('Saldo bancário registrado', cash.current, cash.current < 0 ? 'home-risk-value' : '')}
             ${focus('Livre para gastar', cash.safe, cash.safe > 0 ? 'home-positive' : '')}
           </dl>
+          ${credit.max == null ? '' : '<p class="home-note">Teto para uma compra extra no cartão em 1× <strong>' +
+            text(money(credit.max)) + '</strong> ' + button('Ver por cartão','shortcut','Cards') + '</p>'}
           <div class="workspace-actions">${options}</div>
           ${pending ? '<p class="home-note home-warning">Conciliação em aberto. Confira a diferença antes de gastar.</p>' : ''}
           <div class="home-near">
@@ -482,26 +485,36 @@ window.V2 = (() => {
 
   function renderCards() {
     const cash = cashForecast();
-    const month = td().slice(0,7);
-    const forecast = F.months(S,td());
+    const today = cash.today;
+    const month = today.slice(0,7);
+    const credit = F.cardBuyingPower(S,today,cash.through,cash);
     const cardDebt = -cash.entries.filter(row=>row.kind==='invoice' && row.date.startsWith(month)).reduce((sum,row)=>sum+row.amountCents,0);
-    const salary = F.monthly(S,month,td()).income + forecast[0].income;
-    set('v2CardsSummary','<header class="workspace-heading"><h1>Cartões</h1></header><article class="workspace-card"><h2>Visão consolidada</h2>' +
+    const salary = F.monthly(S,month,today).income + cash.entries.filter(row=>row.date.startsWith(month) &&
+      row.amountCents>0 && !F.internal(row) && F.kind(row)!=='refund').reduce((sum,row)=>sum+row.amountCents,0);
+    const best = credit.max>0 && credit.cards.find(row=>row.max===credit.max);
+    const reason = { reconciliation:'Conclua a conciliação do saldo da sua conta para recalcular o teto.',
+      deficit:'Há um déficit previsto que o plano da reserva não cobre. O teto para novas compras extras é zero.' }[credit.reason];
+    set('v2CardsSummary','<header class="workspace-heading"><h1>Cartões</h1></header><article class="workspace-card"><h2>Quanto posso gastar no cartão?</h2>' +
+      (credit.max == null ? '<p>Cadastre um cartão seu ou compartilhado para estimar o teto pela sua conta.</p>' :
+        metric([['Teto para uma compra extra hoje em 1×',money(credit.max)]]) +
+        (best ? '<p><strong>'+text(best.card.name)+'</strong> · vence em '+text(dateFmt(best.dueDate))+'</p>' : '') +
+        '<p>Estimativa para a sua conta nos próximos 12 meses, depois das contas, da verba semanal, das viagens cadastradas e da devolução à reserva.</p>' +
+        '<p>Os cartões usam o mesmo caixa. Confira o teto de cada um antes de comprar.</p>' +
+        (reason ? '<p class="workspace-danger">'+text(reason)+'</p>' : '') +
+        button('Simular uma compra parcelada','planPanel','Buy')) +
+      '</article><article class="workspace-card"><h2>Visão consolidada</h2>' +
       metric([['Faturas a pagar neste mês',money(cardDebt)],['Renda do mês comprometida',salary > 0 ? percent(cardDebt/salary) : 'Sem renda de referência'],
-        ['Limite informado pelos bancos',money(S.cards.reduce((sum,card)=>sum+F.cents(card.limit),0))],
-        ['Margem de caixa para compras',fmt(calcSafeSpend())]]) +
-      list(S.cards.filter(card=>!card.archived).map(card => {
-        const parts = F.cardInstallments(S,card,true);
-        const outstanding = parts.reduce((sum,row)=>sum+row.amountCents,0);
+        ['Limite informado pelos bancos',money(credit.cards.reduce((sum,row)=>sum+F.cents(row.card.limit),0))]]) +
+      list(credit.cards.map(({card,installments:parts,dueDate,paid,bank,max}) => {
         const next = parts.map(row=>row.dueDate).sort()[0];
         const due = parts.filter(row=>row.dueDate===next).reduce((sum,row)=>sum+row.amountCents,0);
         const personal = card.personalLimit == null ? null : F.cents(card.personalLimit);
-        const limit = Math.max(0,Math.min(F.cents(card.limit)-outstanding,
-          personal == null ? Infinity : personal-outstanding,F.cents(calcSafeSpend())));
         return '<strong>'+text(card.name)+'</strong>' + metric([
           ['Próxima fatura', money(due)],['Vencimento',dateFmt(next)],['Fechamento','Dia '+card.closingDay],
-          ['Limite bancário',money(F.cents(card.limit))],['Limite pessoal',personal==null?'A definir':money(personal)],
-          ['Limite seguro para novas compras',money(limit)],['Parcelas e compras em aberto',String(parts.length)]
+          ['Limite do banco disponível (estimado)',money(bank)],['Limite pessoal',personal==null?'A definir':money(personal)],
+          ['Teto para compra extra em 1×',max == null ? 'Conta da parceira' : money(max)],
+          ['Vencimento de uma compra hoje',paid ? 'Fatura já paga' : dateFmt(dueDate)],
+          ['Parcelas e compras em aberto',String(parts.length)]
         ]) + button('Definir limite pessoal','cardLimit',card.id);
       }),'Nenhum cartão ativo.') + '</article>');
   }
@@ -784,30 +797,49 @@ window.V2 = (() => {
     const today = td();
     const baseline = F.months(base,today);
     const projected = F.months(result.state,today);
-    const low = Math.min(...projected.map(row=>row.lowest));
+    let low = Math.min(...projected.map(row=>row.lowest));
     const total = Math.abs(operation.amountCents);
     const price = operation.installments ? F.installment(total,operation.installments,1) : total;
     const impacts = envelopes().filter(row=>row.category===operation.category).map(row=>{
       const [start,end] = rangeFor(row.period,operation.date);
       return {row, spent:F.categorySpend(base,row.category,start,end,today), added:total};
     });
-    const cash = cashForecast();
+    const cash = F.ledger(base,today,horizon());
     const selectedCard = base.cards.find(row=>row.id===operation.cardId);
-    const used = selectedCard ? F.cardInstallments(base,selectedCard,true).reduce((sum,row)=>sum+row.amountCents,0) : 0;
-    const overCard = selectedCard && used + total > Math.min(F.cents(selectedCard.limit), selectedCard.personalLimit == null ? Infinity : F.cents(selectedCard.personalLimit));
+    const limits = selectedCard && F.cardLimitAvailable(selectedCard,F.cardInstallments(base,selectedCard,true));
+    const overCard = limits && total > Math.min(limits.bank,limits.personal ?? limits.bank);
+    const protectsReserve = selectedCard && selectedCard.owner!=='partner';
+    let unsafe = !protectsReserve && calcSafeSpend()===0;
+    let afterHorizon = false;
+    let belowMargin = low<cash.margin;
+    if (protectsReserve) {
+      const plan = F.reservePlan(base,today,cash.through,cash);
+      const after = F.cashAfterReserve(F.ledger(result.state,today,cash.through),plan.steps);
+      const dates = Array.from({length:operation.installments},(_,i)=>{
+        const cycle = F.invoiceCycle(operation.date,i+1,Number(selectedCard.closingDay)||1,Number(selectedCard.dueDay)||1);
+        return F.cardPaymentDate(base,today,selectedCard,cycle);
+      }).sort();
+      low = Math.min(...after.values());
+      belowMargin = [...after].some(([date,balance])=>date>=dates[0] && balance<cash.margin);
+      afterHorizon = dates.at(-1)>cash.through;
+      unsafe = !!(plan.uncovered || plan.reconciliationPending || belowMargin);
+    }
     const overBudget = impacts.some(row=>row.spent+row.added>row.row.amountCents);
     const affected = projected.filter((row,i)=>row.end!==baseline[i].end || row.outflow!==baseline[i].outflow);
     const goals = S.objectives.filter(row=>row.deadline && row.deadline>=today && row.currentAmount<row.targetAmount);
     const goalRisk = goals.filter(row=>affected.some(month=>month.month===row.deadline.slice(0,7) &&
       month.end<Math.max(0,F.cents(row.targetAmount)-F.cents(row.currentAmount))));
-    const conclusion = low<0 || overCard || calcSafeSpend()===0 ?
-      'Compra não recomendada no cenário atual' : overBudget || S.modoAperto || low<cash.margin || goalRisk.length ?
+    const conclusion = low<0 || overCard || unsafe ?
+      'Compra não recomendada no cenário atual' : afterHorizon || overBudget || S.modoAperto || belowMargin || goalRisk.length ?
       'Compra exige atenção' : 'Compra compatível com o orçamento';
     set('v2BuyResult','<h3>'+text(conclusion)+'</h3>'+metric([
-      ['Total com juros',money(total)],['Primeira parcela',money(price)],['Menor saldo após a compra',money(low)],
+      ['Total com juros',money(total)],['Primeira parcela',money(price)],
+      [protectsReserve ? 'Menor saldo com a compra e o plano da reserva' : 'Menor saldo após a compra',money(low)],
       ['Metas que merecem revisão',goalRisk.length ? goalRisk.map(row=>row.name).join(', ') : 'Nenhuma identificada']
     ]) + (impacts.length ? list(impacts.map(row=>text(periods[row.row.period]+': '+money(row.spent+row.added)+' de '+money(row.row.amountCents)))) : '<p>Sem envelope para esta categoria.</p>') +
       (overCard ? '<p class="workspace-danger">A compra ultrapassa o limite bancário ou pessoal.</p>' : '') +
+      (protectsReserve && belowMargin ? '<p class="workspace-danger">Com a compra, a projeção ficaria abaixo da margem de segurança mantendo o plano da reserva.</p>' : '') +
+      (afterHorizon ? '<p>Há parcelas após os 12 meses analisados.</p>' : '') +
       '<div class="workspace-table">' + table(['Mês','Saldo original','Saldo com a compra','Mudança','Saídas futuras / renda'],
         affected.map(row=>{
           const previous=baseline.find(month=>month.month===row.month);

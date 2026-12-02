@@ -54,6 +54,12 @@ Em **Plano da reserva → Gastos do dia a dia e viagens**, salve quanto precisa 
 
 Em **Planejar → Reserva e viagens**, informe um valor total ou calcule pelo número de dias e o gasto do grupo por dia. Com **Incluir no fluxo de caixa** ativado, os itens da viagem já cadastrados abatem a provisão e mantêm seus próprios vencimentos. Com data definida, o restante é distribuído pelos dias da viagem. Se só informar o mês, o valor é separado no início do mês para preservar o dinheiro antes de recebimentos posteriores. As provisões entram no Extrato como previstas e deixam de aparecer após o período da viagem. O plano da reserva recalcula saques e devoluções considerando esses valores.
 
+### Teto de novas compras no cartão
+
+Em **Início** e **Cartões**, veja o teto estimado para uma compra extra feita hoje em uma parcela e paga integralmente pela sua conta. Por cartão, o cálculo usa o menor saldo projetado do vencimento da nova compra até o fim da previsão de 12 meses, preservando o plano da reserva e descontando a margem de segurança. O teto fica limitado ao crédito disponível e ao limite pessoal restante, quando configurado. Um déficit sem cobertura ou uma conciliação pendente na sua conta zera o teto.
+
+O valor em destaque é o maior teto individual. Os cartões usam o mesmo caixa e os valores não se somam. Faturas e parcelas já lançadas entram na projeção de caixa e comprometem o limite conforme o saldo do cartão registrado no app. Para testar o calendário e o valor de cada parcela, use **Simular uma compra parcelada**. O simulador preserva o plano da reserva para as compras pagas pela sua conta e sinaliza parcelas fora do horizonte da previsão.
+
 ## Entregas por etapa
 
 | Etapa | Entrega, arquivos e validação |
