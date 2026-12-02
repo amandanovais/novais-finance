@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261201-mobile"></script>
-<script src="./js/storage.js?v=20261201-mobile"></script>
-<script src="./js/operations.js?v=20261201-mobile"></script>
-<script src="./js/statements.js?v=20261201-mobile"></script>
+<script src="./js/finance.js?v=20261202-extrato"></script>
+<script src="./js/storage.js?v=20261202-extrato"></script>
+<script src="./js/operations.js?v=20261202-extrato"></script>
+<script src="./js/statements.js?v=20261202-extrato"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -281,7 +281,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',-apple-system,sa
 .day-label-today{font-size:13px;font-weight:800;color:var(--green)!important}
 .day-totals{text-align:right}
 .day-total{font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-size:12px;font-weight:700}
-.day-balance{font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-size:10px;margin-top:2px}
+.day-balance-label{color:var(--text3);font-size:.72rem;font-weight:650;line-height:1.3;margin-bottom:.1rem}
 .day-group-today{border-color:rgba(0,200,83,.4)}
 .day-group-today .day-header{background:rgba(0,200,83,.08)}
 .today-jump{display:none;border:none;background:none;padding:0;cursor:pointer;font-family:'Inter',sans-serif}
@@ -659,7 +659,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261201-mobile">
+<link rel="stylesheet" href="./v2.css?v=20261202-extrato">
 </head>
 <body data-theme="dark">
 
@@ -2454,13 +2454,6 @@ function cashForecast(until = F.monthEnd(F.plusMonths(td(), 11)), scope = 'me', 
 
 function curBal() { return cashForecast(td()).current / 100; }
 
-function calcRunning() {
-  const actual = cashForecast(td());
-  return { bal: actual.current / 100, map: Object.fromEntries(
-    Object.entries(actual.running).map(([id, value]) => [id, value / 100])
-  ) };
-}
-
 function mStats(y,m) {
   const row = F.monthly(S, pfx(y,m), td());
   return { inc: row.income / 100, exp: row.expense / 100, proj: row.expected / 100 };
@@ -3678,7 +3671,7 @@ function acordoVirtualAction(id){
 function renderTxList() {
   const p      = pfx(S.currentYear,S.currentMonth);
   const search = document.getElementById('searchInput').value.toLowerCase().trim();
-  let txs      = S.transactions.filter(t=>t.date.startsWith(p));
+  let txs      = S.transactions.filter(t=>F.validDate(t.date) && t.date.startsWith(p));
   const today  = td();
 
   if (S.txView==='expenses') txs=txs.filter(t=>t.amount<0);
@@ -3707,27 +3700,25 @@ function renderTxList() {
   }
 
   txs.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
-  const running = calcRunning().map;
-
   // Agrupar por dia
   const days={};
   txs.forEach(t=>{ (days[t.date]=days[t.date]||[]).push(t); });
 
+  const forecast = cashForecast(F.monthEnd(p + '-01'));
+  const closing = F.closingBalances(forecast, Object.keys(days));
+  const running = forecast.running;
   const showRun = !!S.extrato; // modo extrato (Config): saldo corrente por linha
 
   list.innerHTML=Object.entries(days).map(([d,items])=>{
-    const dayTotal   = items.reduce((s,t)=>s+getSplit(t).me,0);
-    const lastReal   = items.filter(t=>!t.isVirtual&&!t.isVirtualAcordo&&running[t.id]!==undefined);
-    const dayBal = lastReal.length ? running[lastReal.sort(F.compare).at(-1).id] : null;
-    const isToday    = d===today;
-    const balColor   = dayBal===null ? 'var(--text3)' : dayBal<0 ? 'var(--red)' : 'var(--text3)';
+    const day = closing.get(d);
+    const isToday = d === today;
 
-    return `<div class="day-group${isToday?' day-group-today':''}">
+    return `<div class="day-group${isToday?' day-group-today':''}" data-date="${d}">
       <div class="day-header">
         <div class="day-label${isToday?' day-label-today':''}">${dateLabel(d)}${isToday?'<span class="today-badge">HOJE</span>':''}</div>
         <div class="day-totals">
-          <div class="day-total" style="color:${dayTotal>=0?'var(--green)':'var(--red)'}">${dayTotal>=0?'+':''}${fmt(dayTotal)}</div>
-          ${dayBal!==null?`<div class="day-balance" style="color:${balColor}">saldo ${fmtShort(dayBal)}</div>`:''}
+          <div class="day-balance-label">${day.projected ? 'Saldo previsto no fim do dia' : 'Saldo no fim do dia'}</div>
+          <div class="day-total" style="color:${day.balance < 0 ? 'var(--red)' : 'var(--text)'}">${fmt(day.balance / 100)}</div>
         </div>
       </div>
       ${items.map(t=>{
@@ -3751,7 +3742,7 @@ function renderTxList() {
         } else if (showAwt) {
           valHtml+=`<div class="tx-val-sub" style="color:var(--orange)">pendente</div>`;
         } else if (showRun&&running[t.id]!==undefined) {
-          valHtml+=`<div class="tx-val-sub" style="color:${running[t.id]<0?'var(--red)':'var(--text3)'}">→ ${fmtShort(running[t.id])}</div>`;
+          valHtml+=`<div class="tx-val-sub" style="color:${running[t.id]<0?'var(--red)':'var(--text3)'}">→ ${fmt(running[t.id] / 100)}</div>`;
         }
 
         // ── Badge secundário: no máximo 1 (o resto fica no detalhe)
@@ -5274,6 +5265,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261201-mobile"></script>
+<script src="./js/workspace.js?v=20261202-extrato"></script>
 </body>
 </html>

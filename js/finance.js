@@ -180,7 +180,8 @@
   function ledger(state, today, until, { scope = 'me', moves = {}, extra = [], estimates = true } = {}) {
     const recorded = [...(state.transactions || []), ...extra].filter(row => validDate(row.date)).sort(compare);
     const actual = recorded.filter(row => realized(row, today));
-    let balance = startBalance(state, scope);
+    const opening = startBalance(state, scope);
+    let balance = opening;
     const running = Object.create(null);
     for (const row of actual) {
       balance += unit(row, scope);
@@ -211,8 +212,22 @@
     const margin = Math.max(0, Number(state.v2?.marginCents) || 0);
     const pendingBalance = (state.v2?.reconciliations || []).some(row => !row.superseded && row.remainingCents &&
       (row.owner === scope || scope === 'combined'));
-    return { ...window, current, today, running, actual, entries, firstDeficit, recovery, nextIncome,
+    return { ...window, opening, current, today, running, actual, entries, firstDeficit, recovery, nextIncome,
       safe: pendingBalance ? 0 : Math.max(0, window.lowest - margin), margin, scope };
+  }
+  function closingBalances({ opening, today, actual, running, entries }, dates) {
+    let balance = opening, postedIndex = 0, forecastIndex = 0;
+    const closing = new Map();
+    for (const date of [...new Set(dates)].sort()) {
+      while (postedIndex < actual.length && actual[postedIndex].date <= date) {
+        balance = running[actual[postedIndex++].id];
+      }
+      while (forecastIndex < entries.length && entries[forecastIndex].date <= date) {
+        balance = entries[forecastIndex++].balance;
+      }
+      closing.set(date, { balance, projected: date > today || forecastIndex > 0 });
+    }
+    return closing;
   }
   function monthly(state, month, today, scope = 'me') {
     const totals = { income: 0, expense: 0, expected: 0, plannedExpense: 0 };
@@ -275,5 +290,5 @@
   }
   return { cents, brl, validDate, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
     cardInstallments, invoiceEntries, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
-    cashWindow, monthly, categorySpend, noSpendDays, investmentAmount, wealthHistory, months };
+    cashWindow, closingBalances, monthly, categorySpend, noSpendDays, investmentAmount, wealthHistory, months };
 });
