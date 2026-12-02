@@ -265,3 +265,44 @@ test('editar um lançamento para parcelas cria as restantes como previstas',()=>
     [3,'2027-01-31',-90,'planned'],[4,'2027-02-28',-90,'planned'],[5,'2027-03-31',-90,'planned']
   ]);
 });
+
+test('resumo mensal carrega o saldo anterior e inclui salários, fatura, acordo e viagem previstos',()=>{
+  const now='2026-12-31';
+  const state={initialBalance:1000,transactions:[
+    tx('posted','2026-12-20',200,{confirmed:true}),
+    tx('decSalary','2026-12-31',900,{category:'salario',status:'planned'}),
+    tx('bill','2027-01-02',-300,{status:'planned'}),
+    tx('refund','2027-01-12',30,{kind:'refund',status:'planned'}),
+    tx('partner','2027-01-20',-600,{status:'planned',owner:'partner'})
+  ],cards:[{id:'card',name:'Teste',closingDay:20,dueDay:27}],
+  cardPurchases:[{id:'purchase',cardId:'card',date:'2027-01-05',amount:181.53}],
+  acordos:[{id:'agreement',name:'Acordo',startDate:'2027-01-07',installmentAmount:200,totalInstallments:1}],
+  v2:{cycles:[
+    {id:'mid',day:15,name:'Salário 15',owner:'me',amountCents:150000,estimate:true},
+    {id:'end',day:31,name:'Salário fim do mês',owner:'me',amountCents:198000,estimate:true}
+  ],trips:[{id:'trip',name:'Viagem',items:[{id:'hotel',name:'Hospedagem',date:'2027-01-10',amountCents:9000}]}]}};
+  const ledger=F.ledger(state,now,'2027-01-31');
+  const month=F.statementMonth(ledger,'2027-01');
+  assert.equal(month.opening,210000);
+  assert.deepEqual(month.actual,{incoming:0,outgoing:0,count:0});
+  assert.deepEqual(month.planned,{incoming:351000,outgoing:77153,count:7});
+  assert.equal(month.closing,483847);
+  assert.equal(month.closing,F.closingBalances(ledger,['2027-01-31']).get('2027-01-31').balance);
+  assert.ok(month.projected);
+});
+
+test('resumo histórico ignora despesas em aberto deslocadas para hoje',()=>{
+  const state={initialBalance:100,transactions:[
+    tx('posted','2026-11-07',40,{confirmed:true}),
+    tx('overdue','2026-11-18',-66,{status:'planned'})
+  ]};
+  const historic=F.ledger(state,'2026-12-02','2026-11-30');
+  assert.equal(historic.entries.length,0);
+  const month=F.statementMonth(historic,'2026-11');
+  assert.equal(month.opening,10000);
+  assert.equal(month.closing,14000);
+  assert.deepEqual(month.actual,{incoming:4000,outgoing:0,count:1});
+  assert.equal(month.projected,false);
+  const current=F.statementMonth(F.ledger(state,'2026-12-02','2026-12-31'),'2026-12');
+  assert.equal(current.planned.outgoing,6600);
+});

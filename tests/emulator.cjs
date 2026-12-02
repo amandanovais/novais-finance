@@ -49,6 +49,10 @@ async function main() {
     await page.waitForFunction(()=>typeof window.V2?.render==='function',{},{timeout:8000}).catch(error=>{throw new Error(JSON.stringify({errors,external})+' '+error.message)});
     return page;
   };
+  const themeColors = page => page.evaluate(()=>{
+    const theme = getComputedStyle(document.body);
+    return ['--bg','--green','--purple','--red','--yellow'].map(name => theme.getPropertyValue(name).trim());
+  });
   const confirm = async page => {
     await page.getByRole('dialog').getByRole('button',{name:'Confirmar',exact:true}).click();
     await page.waitForFunction(()=>!dataSession.writing);
@@ -215,11 +219,7 @@ async function main() {
     await long.getByRole('button',{name:'Ver mês do menor saldo'}).click();
     assert.equal(await b.locator('#v2CashMonth').inputValue(),'2027-03');
     await b.getByRole('button',{name:'Início',exact:true}).click();
-    const colors = await b.evaluate(()=>{
-      const theme = getComputedStyle(document.body);
-      return ['--bg','--green','--purple','--red','--yellow'].map(name => theme.getPropertyValue(name).trim());
-    });
-    assert.deepEqual(colors,['#10091b','#40f38a','#a776ff','#ff738e','#ffd568']);
+    assert.deepEqual(await themeColors(b),['#101913','#89efb5','#d49ace','#ffa4ac','#f8cf89']);
     await b.setViewportSize({width:1440,height:1180});
     if (process.env.NOVAIS_CAPTURE_DIR) {
       const dir=process.env.NOVAIS_CAPTURE_DIR;
@@ -227,8 +227,11 @@ async function main() {
       await Promise.all([a,b].map(page=>page.evaluate(async()=>{ hideToast(); await document.fonts.ready; })));
       await b.screenshot({path:resolve(dir,'novais-inicio-desktop.png'),animations:'disabled'});
       await a.screenshot({path:resolve(dir,'novais-inicio-celular.png'),animations:'disabled'});
+      await a.getByRole('button',{name:'Alternar tema'}).click();
+      await a.screenshot({path:resolve(dir,'novais-inicio-claro-celular.png'),animations:'disabled'});
       await projection.click();
       await a.screenshot({path:resolve(dir,'novais-planejar-projecao-celular.png'),animations:'disabled'});
+      await a.getByRole('button',{name:'Alternar tema'}).click();
       await nav.getByRole('button',{name:'Início',exact:true}).click();
       await a.locator('.home-month').evaluate(card=>window.scrollTo(0,card.offsetTop-76));
       await a.screenshot({path:resolve(dir,'novais-projecoes-celular.png'),animations:'disabled'});
@@ -359,6 +362,46 @@ async function main() {
     await b.waitForFunction(()=>S.transactions.some(row=>row.desc==='Compra avulsa fictícia' &&
       row.date==='2027-04-20' && row.instCurrent===3 && !row.confirmed));
 
+    await b.evaluate(()=>firebase.database().ref(dbPath).update({
+      cardPurchases:{ forecastCard:{id:'forecastCard',cardId:'test_card',desc:'Compra de cartão fictícia',
+        date:'2027-01-03',amount:181.53,installments:1,owner:'me',category:'outros'} },
+      'v2/trips':[{id:'forecastTrip',name:'Viagem fictícia',date:'2027-02-21',amountCents:7000,
+        items:[{id:'hotel',name:'Hospedagem',date:'2027-02-21',amountCents:7000}]}]
+    }));
+    await a.waitForFunction(()=>S.cardPurchases.some(row=>row.id==='forecastCard') && S.v2.trips?.length===1);
+    const summary = a.locator('#monthSummaryBar');
+    assert.match(await summary.innerText(),/Entradas previstas\s+R\$\s3\.480,00/);
+    assert.match(await summary.innerText(),/Saídas previstas\s+R\$\s341,53/);
+    assert.match(await summary.innerText(),/Saldo previsto no fim do mês\s+5 movimentações na sua conta\s+R\$\s9\.948,47/);
+    assert.match(await a.locator('#txList [data-date="2027-02-28"] .day-totals').innerText(),/9\.948,47/);
+    await a.locator('#searchInput').fill('Salário');
+    assert.equal(await a.locator('.tx-card').count(),2);
+    assert.match(await summary.innerText(),/341,53/);
+    await a.locator('#searchInput').clear();
+    await a.locator('#filterToggle').click();
+    const invoiceFilter = a.locator('#filterChips').getByRole('button',{name:/Fatura/});
+    await invoiceFilter.click();
+    assert.equal(await a.locator('#txList .tx-card').count(),1);
+    assert.match(await a.locator('#txList .tx-card').innerText(),/Fatura Cartão fictício/);
+    await invoiceFilter.click();
+    await a.locator('#filterToggle').click();
+    await a.evaluate(()=>{ if (S.theme!=='light') toggleTheme(); hideToast(); });
+    assert.deepEqual(await themeColors(a),['#f7f2ff','#087641','#6c35b6','#a91640','#785000']);
+    if (process.env.NOVAIS_CAPTURE_DIR) {
+      await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-resumo-extrato-celular.png'),animations:'disabled'});
+    }
+
+    await a.getByRole('button',{name:/Calendário/}).click();
+    await a.locator('#calGrid [onclick*="2027-02-20"]').click();
+    assert.match(await a.locator('#calDayDetail').innerText(),/Compra avulsa fictícia/);
+    await a.locator('#pageTx .month-btn').last().click();
+    assert.equal(await a.locator('#calDayDetail').innerText(),'');
+    await nav.getByRole('button',{name:'Planejar',exact:true}).click();
+    await a.getByRole('button',{name:'Fluxo de caixa',exact:true}).click();
+    await a.locator('#v2CashMonth').fill('2028-02');
+    assert.match(await a.locator('#v2CashRows').innerText(),/Salário dia 15/);
+    assert.deepEqual(await themeColors(a),['#f7f4eb','#126448','#794676','#a21f3f','#784c12']);
+
     const unauth = await fetch('http://127.0.0.1:9000/users/'+uid+'.json?ns=demo-novais-default-rtdb');
     assert.equal(unauth.status,401);
     const other = await emulate({});
@@ -367,7 +410,7 @@ async function main() {
     assert.equal(rejected,true);
     assert.deepEqual(errors,[]);
     assert.deepEqual(external,[]);
-    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato, plano da reserva, recorrências salariais, edição de parcelas e responsividade verificados.');
+    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato, plano da reserva, recorrências salariais, edição de parcelas, resumo mensal, filtros, paleta por área e responsividade verificados.');
   } finally {
     await browser?.close();
     server.close();

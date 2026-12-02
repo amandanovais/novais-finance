@@ -187,12 +187,10 @@ window.V2 = (() => {
     const scope = byId('v2CashScope').value || 'me';
     const chosen = byId('v2CashMonth').value || today.slice(0,7);
     const start = chosen + '-01', end = F.monthEnd(start);
-    const far = cashForecast(horizon(), scope, { moves: move ? { [move.id]: move.date } : {} });
-    const actual = far.actual.filter(row => F.unit(row,scope));
-    const monthRows = [...actual.map(row => ({ ...row, balance: far.running[row.id], amountCents: F.unit(row,scope) })),
-      ...far.entries].filter(row => row.date >= start && row.date <= end);
-    const historic = F.startBalance(S,scope) + actual.filter(row => row.date < start).reduce((sum,row) => sum + F.unit(row,scope),0);
-    const opening = start <= today ? historic : (far.entries.filter(row => row.date < start).at(-1)?.balance ?? far.current);
+    const options = { moves: move ? { [move.id]: move.date } : {} };
+    const far = cashForecast(horizon(),scope,options);
+    const selected = end>far.through ? cashForecast(end,scope,options) : far;
+    const { rows:monthRows, opening } = F.statementMonth(selected,chosen);
     let running = opening;
     const daily = [];
     for (let date = start; date <= end; date = F.plusDays(date,1)) {

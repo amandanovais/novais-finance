@@ -32,6 +32,10 @@ Todos os recortes partem do mesmo saldo bancário e da mesma sequência de lanç
 
 As projeções incluem entradas previstas e estimadas, despesas cadastradas, faturas, acordos e compromissos de viagem. Uma saída já vinculada por cartão, mês da fatura e titular reduz só a parte virtual correspondente, inclusive quando a marca antiga de baixa estiver ausente. Lançamentos avulsos sem vínculo não são deduplicados por descrição ou valor, pois podem representar despesas diferentes.
 
+### Resumo mensal do Extrato
+
+O topo usa o mesmo fluxo de caixa que o saldo no fim de cada dia. Meses futuros mostram entradas e saídas previstas, incluindo salários e compromissos agendados. No mês atual, o resumo inclui os lançamentos realizados e informa a parte prevista. Meses encerrados mostram os movimentos realizados. O saldo de fechamento incorpora o que vinha do mês anterior. Filtros de lista e busca deixam esse balanço intacto.
+
 ### Recebimentos mensais
 
 No Extrato, salve uma entrada como **Mensal** para gerar os recebimentos previstos. O dia 15 é mantido e o dia 31 vai para o último dia nos meses mais curtos. A antecipação para sexta-feira em fim de semana é opcional. Para completar um grupo existente, edite a entrada e marque **Gerar as próximas ocorrências que faltam**. Ocorrências existentes e exclusões ainda registradas na lixeira são preservadas.

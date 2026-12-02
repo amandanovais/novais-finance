@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261202-recorrencias"></script>
-<script src="./js/storage.js?v=20261202-recorrencias"></script>
-<script src="./js/operations.js?v=20261202-recorrencias"></script>
-<script src="./js/statements.js?v=20261202-recorrencias"></script>
+<script src="./js/finance.js?v=20261202-resumo"></script>
+<script src="./js/storage.js?v=20261202-resumo"></script>
+<script src="./js/operations.js?v=20261202-resumo"></script>
+<script src="./js/statements.js?v=20261202-resumo"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -285,9 +285,13 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',-apple-system,sa
 .day-group-today{border-color:rgba(0,200,83,.4)}
 .day-group-today .day-header{background:rgba(0,200,83,.08)}
 .today-jump{display:none;border:none;background:none;padding:0;cursor:pointer;font-family:'Inter',sans-serif}
-.month-summary-bar{display:flex;gap:8px;padding:0 20px 10px;overflow-x:auto;scrollbar-width:none}
-.month-summary-bar::-webkit-scrollbar{display:none}
-.month-sum-chip{flex-shrink:0;padding:6px 12px;border-radius:20px;font-size:11px;font-weight:700;background:var(--surface);border:1px solid var(--border)}
+.month-summary-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem .5rem;margin:0;padding:0 20px 10px}
+.month-sum-chip{min-width:0;padding:.45rem .6rem;border-radius:.72rem;background:var(--surface);border:1px solid var(--border)}
+.month-sum-chip dt{font-size:.72rem;line-height:1.3;color:var(--text3);font-weight:650}
+.month-sum-chip dd{line-height:1.28;font-size:.98rem;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:.15rem 0 0}
+.month-sum-chip small{display:block;color:var(--text3);font-size:.69rem;margin-top:.2rem}
+.month-sum-balance{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.2rem .45rem}
+.month-sum-balance dd{margin:0}
 .tx-card{background:transparent;border:none;border-top:1px solid var(--border);border-radius:0;padding:10px 14px;margin:0;display:flex;align-items:center;gap:12px;cursor:pointer;transition:background .15s;position:relative}
 .tx-card:active{background:var(--surface2)}
 @media(hover:hover){.tx-card:hover{background:var(--surface2)}}
@@ -335,7 +339,6 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',-apple-system,sa
 .cal-day-dot{width:4px;height:4px;border-radius:50%;position:absolute;bottom:3px}
 .cal-day-detail{margin:12px 16px;padding:16px;background:var(--surface);border:1px solid var(--border);border-radius:16px}
 .cal-day-detail-tx{padding:8px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:13px}
-.cal-proj-bar{margin:8px 16px;padding:14px 16px;background:var(--surface);border:1px solid var(--border);border-radius:14px;display:flex;justify-content:space-between;align-items:center}
 
 /* ══════════════════════════════════════════
    ANALYTICS
@@ -659,9 +662,9 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261202-recorrencias">
+<link rel="stylesheet" href="./v2.css?v=20261202-resumo">
 </head>
-<body data-theme="dark">
+<body data-theme="dark" data-page="Home">
 
 <!-- ════════════════════════════════════════
      LOGIN
@@ -785,7 +788,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
       <div class="filter-btn" id="filterToggle" onclick="toggleFilters()">🔍</div>
     </div>
   </div>
-  <div class="month-summary-bar" id="monthSummaryBar"></div>
+  <dl class="month-summary-bar" id="monthSummaryBar" aria-label="Resumo mensal de caixa da sua conta"></dl>
   <div class="view-toggle">
     <button class="view-toggle-btn active" id="vtList" onclick="setTxMode('list')">📋 Lista</button>
     <button class="view-toggle-btn" id="vtCal" onclick="setTxMode('calendar')">📅 Calendário</button>
@@ -808,7 +811,6 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   </div>
   <!-- Calendário -->
   <div id="txCalSection" style="display:none">
-    <div class="cal-proj-bar" id="calProjBar"></div>
     <div class="cal-grid" id="calGrid"></div>
     <div id="calDayDetail"></div>
   </div>
@@ -2292,6 +2294,7 @@ function toggleTheme() {
 // NAVEGAÇÃO
 // ═══════════════════════════════════════════════════════════════
 function goPage(n) {
+  document.body.dataset.page = n;
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.getElementById('page'+n).classList.add('active');
   const primary = ['Home', 'Tx', 'Plan', 'Cards'].includes(n) ? n : 'More';
@@ -2314,6 +2317,7 @@ function goPage(n) {
 }
 
 function changeMonth(d) {
+  calSel=null;
   S.currentMonth+=d;
   if (S.currentMonth>11){S.currentMonth=0;S.currentYear++;}
   if (S.currentMonth<0) {S.currentMonth=11;S.currentYear--;}
@@ -3666,31 +3670,39 @@ function markAsRecurring(encodedDesc) {
 // TRANSACTION LIST
 // ═══════════════════════════════════════════════════════════════
 function renderTxPage(){
+  const month = pfx(S.currentYear,S.currentMonth);
+  const forecast = cashForecast(F.monthEnd(month + '-01'));
   document.getElementById('monthTitle').textContent=MO[S.currentMonth]+' '+S.currentYear;
-  renderMonthSummaryBar();
-  renderTxList();
-  if(S.txMode==='calendar') renderCal();
+  renderMonthSummaryBar(forecast,month);
+  renderFilterChips(forecast,month);
+  renderTxList(forecast);
+  if(S.txMode==='calendar') renderCal(forecast);
 }
 
-function renderMonthSummaryBar(){
-  const bar=document.getElementById('monthSummaryBar');
-  if(!bar)return;
-  const p=pfx(S.currentYear,S.currentMonth);
-  const st=mStats(S.currentYear,S.currentMonth);
-  const today=td();
-  const isCurrentMonth=p===pfx(new Date().getFullYear(),new Date().getMonth());
-  const txCount=S.transactions.filter(t=>t.date.startsWith(p)).length;
-  const chips=[
-    {label:'📥 '+fmt(st.inc),     color:'var(--green)'},
-    {label:'📤 '+fmt(Math.abs(st.exp)), color:'var(--red)'},
-    {label:'📋 '+txCount+' transações', color:'var(--text2)'},
+function renderMonthSummaryBar(forecast,month){
+  const summary = F.statementMonth(forecast,month);
+  const future = month > forecast.today.slice(0,7);
+  const mixed = !future && summary.projected;
+  const totals = [
+    ['Entradas','incoming','var(--green)'],
+    ['Saídas','outgoing','var(--red)']
   ];
-  if(st.proj>0) chips.push({label:'⏳ '+fmt(st.proj)+' esperado',color:'var(--purple)'});
-  bar.innerHTML=chips.map(c=>`<div class="month-sum-chip" style="color:${htmlText(c.color)}">${c.label}</div>`).join('');
-  // Mostra botão "ir para hoje" só se mês atual e hoje não estiver visível
+  const count = summary.actual.count + summary.planned.count;
+  document.getElementById('monthSummaryBar').innerHTML = totals.map(([label,key,color])=>`
+    <div class="month-sum-chip">
+      <dt>${label}${future ? ' previstas' : mixed ? ' no mês' : ' realizadas'}</dt>
+      <dd style="color:${color}">${fmt((summary.actual[key]+summary.planned[key])/100)}</dd>
+      ${mixed ? `<small>${fmt(summary.planned[key]/100)} em previsão</small>` : ''}
+    </div>`).join('') + `
+    <div class="month-sum-chip month-sum-balance">
+      <dt>${summary.projected ? 'Saldo previsto no fim do mês' : 'Saldo no fim do mês'}
+        <small>${count} ${count === 1 ? 'movimentação' : 'movimentações'} na sua conta</small>
+      </dt>
+      <dd style="color:${summary.closing<0 ? 'var(--red)' : 'var(--text)'}">${fmt(summary.closing/100)}</dd>
+    </div>`;
   const btn=document.getElementById('todayJumpBtn');
-    if(btn) btn.style.display=isCurrentMonth?'flex':'none';
-    }
+  if (btn) btn.style.display=month===forecast.today.slice(0,7)?'flex':'none';
+}
 
 function jumpToToday(){
   const todayGroup=document.querySelector('.day-group-today');
@@ -3706,18 +3718,28 @@ function setTxMode(mode) {
   if (mode==='calendar') renderCal();
 }
 
-function renderFilterChips() {
-  const used=new Set(S.transactions.map(t=>t.category||'outros'));
-  document.getElementById('filterChips').innerHTML=[...used].map(id=>{
+function renderFilterChips(forecast,month) {
+  const used=new Set([...S.transactions,...forecast.projectedRows]
+    .filter(row=>row.date?.startsWith(month)).map(row=>row.category||'outros'));
+  if (S.catFilter) used.add(S.catFilter);
+  const chips=[...used].map(id=>{
     const c=getCat(id);
-    return `<div class="filter-chip ${S.catFilter===id?'active':''}" onclick="toggleCatF('${id}')">${htmlText(c.emoji)} ${htmlText(c.name)}</div>`;
-  }).join('');
+    const chip=document.createElement('button');
+    chip.type='button';
+    chip.className='filter-chip'+(S.catFilter===id?' active':'');
+    chip.textContent=c.emoji+' '+c.name;
+    chip.setAttribute('aria-pressed',String(S.catFilter===id));
+    chip.onclick=()=>{
+      S.catFilter=S.catFilter===id?null:id;
+      renderTxPage();
+    };
+    return chip;
+  });
+  document.getElementById('filterChips').replaceChildren(...chips);
 }
-function toggleCatF(id){S.catFilter=S.catFilter===id?null:id;renderTxList();renderFilterChips();}
 function toggleFilters(){document.getElementById('filterPanel').classList.toggle('open');document.getElementById('filterToggle').classList.toggle('active');}
 function setTxView(v,el){S.txView=v;document.querySelectorAll('.tab-pill').forEach(t=>t.classList.remove('active'));el.classList.add('active');renderTxList();}
 
-function getVirtualAcordos() { return F.agreements(S).map(row=>({...row,date:S.v2?.dueOverrides?.[row.id]||row.date})); }
 
 function acordoVirtualAction(id){
   const a=S.acordos.find(x=>x.id===id);
@@ -3733,31 +3755,21 @@ function acordoVirtualAction(id){
   }
 }
 
-function renderTxList() {
-  const p      = pfx(S.currentYear,S.currentMonth);
+function renderTxList(forecast = cashForecast(F.monthEnd(pfx(S.currentYear,S.currentMonth) + '-01'))) {
+  const p = pfx(S.currentYear,S.currentMonth);
   const search = document.getElementById('searchInput').value.toLowerCase().trim();
-  const forecast = cashForecast(F.monthEnd(p + '-01'));
-  let txs = [...S.transactions,...forecast.estimatedReceipts].filter(t=>F.validDate(t.date) && t.date.startsWith(p));
-  const today = td();
+  const today = forecast.today;
+  const rows = new Map(S.transactions.filter(row=>F.validDate(row.date)).map(row=>[String(row.id),row]));
+  for (const row of forecast.projectedRows) rows.set(String(row.id),row);
+  let txs = [...rows.values()].filter(row=>row.date.startsWith(p));
 
   if (S.txView==='expenses') txs=txs.filter(t=>t.amount<0);
   if (S.txView==='income')   txs=txs.filter(t=>t.amount>0);
-  if (S.txView==='fixed')    txs=txs.filter(t=>t.recurrence==='monthly'||t.recurrence==='installment');
+  if (S.txView==='fixed')    txs=txs.filter(t=>t.recurrence==='monthly'||t.recurrence==='installment'||t.isVirtualAcordo);
   if (S.txView==='future')   txs=txs.filter(t=>!F.realized(t,today));
   if (S.txView==='shared')   txs=txs.filter(t=>t.owner==='shared'||t.owner==='partner');
-  if (S.catFilter)           txs=txs.filter(t=>t.category===S.catFilter);
-  if (search)                txs=txs.filter(t=>String(t.desc||'').toLowerCase().includes(search)||(t.notes||'').toLowerCase().includes(search));
-
-  // Injeta acordos virtuais
-  const virtualAcordos=getVirtualAcordos().filter(v=>v.date.startsWith(p));
-  if(S.txView==='all'||S.txView==='future'||S.txView==='expenses'){
-    virtualAcordos.forEach(v=>{if(!txs.find(t=>t.id===v.id)) txs.push(v);});
-  }
-  // Injeta faturas virtuais
-  const virts = getVirtualFaturas().filter(v=>v.date.startsWith(p));
-  if (S.txView==='all'||S.txView==='future'||S.txView==='expenses') {
-    virts.forEach(v=>{ if (!txs.find(t=>t.id===v.id)) txs.push(v); });
-  }
+  if (S.catFilter)           txs=txs.filter(t=>(t.category||'outros')===S.catFilter);
+  if (search)                txs=txs.filter(t=>String(t.desc||'').toLowerCase().includes(search)||String(t.notes||'').toLowerCase().includes(search));
 
   const list = document.getElementById('txList');
   if (txs.length===0) {
@@ -3790,7 +3802,7 @@ function renderTxList() {
         const c            = getCat(t.category);
         const isIn         = t.amount>0;
         const isFut        = t.date>today;
-        const showAwt      = !isFut && !F.realized(t,today) && !t.isVirtual && !t.isVirtualAcordo && !t.estimated;
+        const showAwt      = !isFut && !F.realized(t,today) && !t.isVirtual && !t.isVirtualAcordo && !t.isVirtualTravel && !t.estimated;
         const bg           = c.bg||hexToBg(c.color);
         const owner        = t.owner||'me';
         const {me}         = getSplit(t);
@@ -3812,7 +3824,8 @@ function renderTxList() {
 
         // ── Badge secundário: no máximo 1 (o resto fica no detalhe)
         let extra='';
-        if (t.estimated)                         extra='<span class="tx-status-tag">Estimado</span>';
+        if (t.isVirtualTravel)                  extra='<span class="tx-status-tag">Viagem prevista</span>';
+        else if (t.estimated)                    extra='<span class="tx-status-tag">Estimado</span>';
         else if (isVirt&&!isCoverage)                 extra=`<span class="tx-status-tag">Fatura</span>`;
         else if (isCoverage)                     extra=`<span class="tx-status-tag">Cobertura</span>`;
         else if (isVirtAcordo)                   extra=`<span class="tx-status-tag">Acordo</span>`;
@@ -3824,7 +3837,9 @@ function renderTxList() {
 
         // ── Botão de ação ──────────────────────────────────────
         let actionBtn;
-        if (t.estimated) {
+        if (t.isVirtualTravel) {
+          actionBtn=`<button class="tx-edit-btn" aria-label="Ver viagens" onclick="V2.panel('Protect');goPage('Plan')">›</button>`;
+        } else if (t.estimated) {
           actionBtn='';
         } else if (isVirtAcordo) {
           actionBtn=`<div class="tx-edit-btn" onclick="event.stopPropagation();acordoVirtualAction('${t.acordoId}')">🤝</div>`;
@@ -3836,7 +3851,7 @@ function renderTxList() {
           actionBtn=`<div class="tx-edit-btn tx-edit-hover" onclick="event.stopPropagation();openEditModal('${t.id}')">✏️</div>`;
         }
 
-        return `<div class="${cls}" onclick="${isVirt||isVirtAcordo||t.estimated?'':`openDetail('${t.id}')`}" style="cursor:${isVirt||isVirtAcordo||t.estimated?'default':'pointer'}">
+        return `<div class="${cls}" onclick="${isVirt||isVirtAcordo||t.isVirtualTravel||t.estimated?'':`openDetail('${t.id}')`}" style="cursor:${isVirt||isVirtAcordo||t.isVirtualTravel||t.estimated?'default':'pointer'}">
           <div class="tx-cat-dot" style="background:${htmlText(bg)}">${htmlText(c.emoji)}</div>
           <div class="tx-mid">
             <div class="tx-desc">${htmlText(t.desc)}</div>
@@ -5214,28 +5229,11 @@ async function importBackup(input) {
     if (await sync({ reviewed: true, expected })) showToast('Backup restaurado.');
   } catch (error) { alert(error.message); }
 }
-function renderCalProjBar(projEnd, y, m) {
-  const projBar = document.getElementById('calProjBar');
-  if (!projBar) return;
-  const clr = projEnd < 0 ? 'var(--red)' : 'var(--purple)';
-  projBar.innerHTML = `
-    <div>
-      <div style="font-size:10px;font-weight:700;color:var(--text3);letter-spacing:1px;text-transform:uppercase">Projeção fim do mês</div>
-      <div style="font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-size:18px;font-weight:700;color:${clr};margin-top:2px">${fmt(projEnd)}</div>
-    </div>
-    <div style="font-size:11px;color:var(--text3)">${MO[m]} ${y}</div>`;
-}
-
-function renderCal() {
+function renderCal(ledger = cashForecast(F.monthEnd(pfx(S.currentYear,S.currentMonth)+'-01'))) {
   const y=S.currentYear, m=S.currentMonth;
   const first=new Date(y,m,1).getDay();
   const last =new Date(y,m+1,0).getDate();
-  const today=td();
-  const projEnd=projBal(y,m);
-
-  renderCalProjBar(projEnd, y, m);
-
-  const ledger=cashForecast(F.monthEnd(pfx(y,m)+'-01'));
+  const today=ledger.today;
   const calendarEntries=[...ledger.actual,...ledger.entries];
   const dayNets={};
   for (let d=1;d<=last;d++) {
@@ -5342,6 +5340,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261202-recorrencias"></script>
+<script src="./js/workspace.js?v=20261202-resumo"></script>
 </body>
 </html>
