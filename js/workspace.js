@@ -158,7 +158,7 @@ window.V2 = (() => {
           ${cash.firstDeficit ? '<p class="home-note home-warning">Primeiro saldo negativo em <strong>' + exactDate(cash.firstDeficit.date) + '</strong></p>' : ''}
           <div class="workspace-actions">
             ${button('Ver projeção mês a mês', 'planPanel', 'Forecast')}
-            ${cash.needed ? button('Plano da reserva', 'shortcut', 'Reserve') : ''}
+            ${cash.needed ? button('Calcular saque único', 'shortcut', 'Reserve') : ''}
             ${cash.needed ? button('Ver mês do menor saldo', 'forecastMonth', cash.lowestDate.slice(0,7)) : ''}
           </div>
           <details class="home-math">
@@ -336,10 +336,55 @@ window.V2 = (() => {
     return { invested, reserve, withdrawals };
   }
 
+  function reserveRepaymentMonths(steps) {
+    const monthlyRepayments = new Map();
+    for (const step of steps.filter(row=>row.type==='repay')) {
+      const month=step.date.slice(0,7);
+      monthlyRepayments.set(month,(monthlyRepayments.get(month)||0)+step.amount);
+    }
+    return [...monthlyRepayments].map(([month,total])=>
+      '<div class="reserve-row"><span>'+text(MS[Number(month.slice(5))-1]+' '+month.slice(0,4))+
+      '</span><strong>'+text(money(total))+'</strong></div>');
+  }
+
+  function singleReserveScenario(today,until,cash) {
+    const form = byId('v2ReserveSalary');
+    const receipts = cash.entries.filter(row=>row.amountCents>0 && !F.internal(row) && F.kind(row)!=='refund');
+    choices(form.elements.receipt,[['','Selecione o recebimento'],...receipts.map(row=>
+      [String(row.id),row.desc+' · '+dateFmt(row.date)+' · '+money(row.amountCents)])]);
+    const receipt = receipts.find(row=>String(row.id)===value(form,'receipt'));
+    const deduction = amount(form);
+    const valid = deduction>0 && receipt && deduction<=receipt.amountCents;
+    const forecast = valid ? F.ledger(S,today,until,{extra:[{id:'reserve_salary_discount',
+      date:receipt.date,amount:-deduction/100,owner:'me',status:'planned',kind:'payrollDeduction'}]}) : cash;
+    byId('v2ReserveSalaryStatus').textContent = valid ?
+      money(deduction)+' descontados de '+receipt.desc+' em '+dateFmt(receipt.date)+', apenas nesta simulação.' :
+      form.elements.amount.value || form.elements.receipt.value ? 'Informe um desconto positivo até o valor do recebimento e selecione sua data.' : '';
+    return F.reservePlan(S,today,until,forecast,{single:true});
+  }
+
   function renderReservePlanner() {
     const today = td();
     const until = horizon();
-    const plan = F.reservePlan(S,today,until);
+    const cash = F.ledger(S,today,until);
+    const plan = F.reservePlan(S,today,until,cash);
+    const single = singleReserveScenario(today,until,cash);
+    const singleRepayments = reserveRepaymentMonths(single.steps);
+    const finalRepayment = single.steps.findLast(row=>row.type==='repay');
+    set('v2ReserveSingle',
+      '<p>Previsão da sua conta até '+text(dateFmt(until))+'.</p>' +
+      '<p class="reserve-single-amount"><span>Valor necessário em um único saque</span><strong>'+text(money(single.needed))+'</strong></p>' +
+      (single.drawDate ? metric([['Prazo para o saque',dateFmt(single.drawDate)],['Dia de maior aperto',dateFmt(single.lowestDate)],
+        ['Parte coberta pela reserva',money(single.withdrawn)]]) : '<p>Nenhum saque adicional é necessário na projeção atual.</p>') +
+      (single.uncovered ? '<p class="workspace-danger">Falta sem cobertura no pior ponto da projeção '+text(money(single.uncovered))+'.</p>' : '') +
+      (single.scheduledWithdrawals ? '<p>A previsão já inclui saques programados. O valor acima é o saque adicional.</p>' : '') +
+      (single.reconciliationPending ? '<p class="workspace-danger">Conclua a conciliação para confiar no cenário e planejar a devolução.</p>' : '') +
+      (single.withdrawn && single.drawDate===today && !single.reconciliationPending ?
+        button('Preencher registro do saque único de hoje','reserveToday','single') : '') +
+      '<h3>Devoluções por mês</h3>' + list(singleRepayments,single.remaining ?
+        'Sem sobra para devoluções adicionais até o fim da projeção.' : 'Sem devoluções adicionais previstas.') +
+      metric([['Total previsto para devolver',money(single.repaid)],['Ainda a devolver ao fim da previsão',money(single.remaining)],
+        ...(finalRepayment && !single.remaining ? [['Última devolução prevista',dateFmt(finalRepayment.date)]] : [])]));
     const weekly = byId('v2WeeklyLivingForm');
     if (!weekly.contains(document.activeElement)) weekly.elements.amount.value=(p().weeklyLivingCents??20000)/100;
     const weeklyEnabled = Number(p().weeklyLivingCents)||0;
@@ -365,15 +410,9 @@ window.V2 = (() => {
         (step.amount && step.uncovered ? '<p class="workspace-danger">Falta sem cobertura ' + text(money(step.uncovered)) + '</p>' : '') +
         (step.amount && step.date===today ? button('Preencher registro de hoje','reserveToday',step.type) : '');
     });
-    const monthlyRepayments = new Map();
-    for (const step of plan.steps.filter(row=>row.type==='repay')) {
-      const month=step.date.slice(0,7);
-      monthlyRepayments.set(month,(monthlyRepayments.get(month)||0)+step.amount);
-    }
-    const repayments = monthlyRepayments.size ? '<details><summary>Devoluções sugeridas por mês</summary>' +
-      list([...monthlyRepayments].map(([month,total])=>
-        '<div class="reserve-row"><span>'+text(MS[Number(month.slice(5))-1]+' '+month.slice(0,4))+
-        '</span><strong>'+text(money(total))+'</strong></div>'))+'</details>' : '';
+    const monthlyRepayments = reserveRepaymentMonths(plan.steps);
+    const repayments = monthlyRepayments.length ? '<details><summary>Devoluções sugeridas por mês</summary>' +
+      list(monthlyRepayments)+'</details>' : '';
     set('v2ReserveSteps', '<p>Previsão para sua conta até ' + text(dateFmt(until)) + '.</p>' +
       (weeklyEnabled || tripBudget ? '<p>Inclui ' +
         [weeklyEnabled ? money(weeklyEnabled)+' por semana para o dia a dia' : '',
@@ -923,12 +962,18 @@ window.V2 = (() => {
     },
     planPanel:openPlan,
     reserveClassify:classifyReserveRepayment,
+    clearReserveSalary:()=>{
+      byId('v2ReserveSalary').reset();
+      renderReservePlanner();
+    },
     reserveToday:type=>{
       const today=td();
-      const step=F.reservePlan(S,today,horizon()).steps.find(row=>row.date===today && row.type===type && row.amount);
+      const until=horizon();
+      const plan=type==='single' ? singleReserveScenario(today,until,F.ledger(S,today,until)) : F.reservePlan(S,today,until);
+      const step=plan.steps.find(row=>row.date===today && row.type===(type==='single'?'withdraw':type) && row.amount);
       if (!step) return;
       const form=byId('v2ReserveForm');
-      form.elements.kind.value=type==='withdraw'?'withdraw':'aport';
+      form.elements.kind.value=step.type==='withdraw'?'withdraw':'aport';
       form.elements.amount.value=step.amount/100;
       form.elements.date.value=today;
       form.elements.invest.focus();
@@ -1045,6 +1090,8 @@ window.V2 = (() => {
     byId(id).addEventListener('submit',event=>{ event.preventDefault(); void guarded(()=>task(event.currentTarget)); });
   }
   submit('v2ContextForm', exportContext);
+  submit('v2ReserveSalary',renderReservePlanner);
+  byId('v2ReserveSalary').addEventListener('input',renderReservePlanner);
   submit('v2ReserveForm', form=>{
     const investmentId=value(form,'invest'), movement=value(form,'kind'), date=value(form,'date');
     const notes=value(form,'notes').trim();
@@ -1206,6 +1253,7 @@ window.V2 = (() => {
     resetTripForm();
     byId('v2WeeklyLivingForm').reset();
     byId('v2ReserveForm').reset();
+    byId('v2ReserveSalary').reset();
     byId('v2ReserveForm').elements.date.value=td();
     byId('v2Reconcile').reset();
     byId('v2ReconcileItem').reset();

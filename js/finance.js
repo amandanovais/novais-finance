@@ -479,9 +479,10 @@
       sum + (row.type === 'withdraw' ? -1 : 1) * cents(row.amount), cents(asset.amount)));
   }
   const isReserveInvestment = asset => asset && (asset.isReserve === true || ['reserva','emergencia'].includes(asset.type));
-  function reservePlan(state, today, through, cash = ledger(state,today,through)) {
+  function reservePlan(state, today, through, cash = ledger(state,today,through), { single=false } = {}) {
     const assets = state.investments || [];
     const active = assets.filter(asset => isReserveInvestment(asset) && (asset.owner || 'me') === 'me');
+    const activeIds = new Set(active.map(asset=>String(asset.id)));
     const assetById = new Map(assets.map(asset => [String(asset.id),asset]));
     const linked = new Map((state.transactions || []).filter(row => row.investmentMoveId)
       .map(row => [String(row.investmentMoveId),row]));
@@ -502,8 +503,10 @@
     const reserve = active.reduce((sum,asset) => sum + investmentAmount(state,asset,today),0);
     const floor = Math.max(0, Number(state.v2?.reserveCents) || 0);
     const scheduled = new Map();
+    const upcoming = moves.filter(row => row.date > today && row.date <= through);
+    const reserveChange = row => activeIds.has(String(row.investmentId)) ? cents(row.amount)*(row.type==='withdraw' ? -1 : 1) : 0;
     let scheduledRepayments = 0;
-    for (const row of moves.filter(row => row.date > today && row.date <= through)) {
+    for (const row of upcoming) {
       if (!scheduled.has(row.date)) scheduled.set(row.date,[]);
       scheduled.get(row.date).push(row);
       if (row.type==='aport' && row.reserveRepayment) scheduledRepayments += cents(row.amount);
@@ -511,6 +514,19 @@
 
     const dates = Array.from({ length:daysBetween(today,through)+1 }, (_,i) => plusDays(today,i));
     const balances = closingBalances(cash,dates);
+    const drawDate = single && cash.needed ? cash.firstDeficit.date : null;
+    const latestWithdrawal = single ? [...history,...upcoming].findLast(row=>row.type==='withdraw')?.date : null;
+    const lastDraw = [drawDate,latestWithdrawal].filter(Boolean).sort().at(-1);
+    const repayFrom = lastDraw ? plusDays(monthEnd(lastDraw),1) : today;
+    let singleAvailable = 0;
+    if (drawDate) {
+      let projectedReserve = reserve, minimumReserve = Infinity;
+      for (const date of dates) {
+        for (const row of scheduled.get(date) || []) projectedReserve += reserveChange(row);
+        if (date>=drawDate) minimumReserve = Math.min(minimumReserve,projectedReserve);
+      }
+      singleAvailable = Math.max(0,minimumReserve-floor);
+    }
     const minimumAhead = new Map();
     let minimum = Infinity;
     for (const date of dates.toReversed()) {
@@ -525,24 +541,22 @@
       for (const row of scheduled.get(date) || []) {
         applyMovement(row);
         if (row.type==='aport' && row.reserveRepayment) scheduledRepayments -= cents(row.amount);
-        if (active.some(asset => String(asset.id) === String(row.investmentId))) {
-          remainingReserve += cents(row.amount) * (row.type === 'withdraw' ? -1 : 1);
-        }
+        remainingReserve += reserveChange(row);
       }
       const balance = balances.get(date).balance;
       const low = date === today ? Math.min(cash.current,balance) : balance;
       const need = Math.max(0,-(low+adjustment));
       const available = Math.max(0, remainingReserve-floor);
-      const draw = Math.min(need,available);
-      const gap = need-draw;
-      if (need) {
+      const draw = single ? (date===drawDate ? Math.min(cash.needed,singleAvailable) : 0) : Math.min(need,available);
+      const gap = Math.max(0,need-draw);
+      if (need || draw) {
         adjustment += draw;
         remainingReserve -= draw;
         debt += draw;
         withdrawn += draw;
         uncovered = Math.max(uncovered,gap);
         if (draw || gap > previousGap) steps.push({ date, type:'withdraw', amount:draw, uncovered:gap, debt });
-      } else if (debt && !reconciliationPending) {
+      } else if (debt && !reconciliationPending && date>=repayFrom) {
         const spare = Math.max(0,minimumAhead.get(date)+adjustment-cash.margin);
         const back = Math.min(Math.max(0,debt-scheduledRepayments),spare);
         if (back) {
@@ -557,6 +571,8 @@
     }
     return { reserve, floor, available:Math.max(0,reserve-floor), pending, withdrawn, repaid,
       uncovered, remaining:debt, history, steps, reconciliationPending,
+      drawDate, needed:cash.needed, lowestDate:cash.lowestDate, repayFrom,
+      scheduledWithdrawals:upcoming.filter(row=>row.type==='withdraw').length,
       tripBudget:-cash.entries.filter(row=>row.isVirtualTravel).reduce((sum,row)=>sum+row.amountCents,0) };
   }
   function cashAfterReserve(cash, steps) {

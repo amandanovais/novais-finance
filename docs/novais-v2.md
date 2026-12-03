@@ -48,6 +48,10 @@ Abra **Mais → Investimentos → Abrir plano da reserva**. Marque os investimen
 
 O valor real em aberto é calculado pelos resgates realizados da reserva menos as devoluções registradas, em ordem cronológica. Aportes comuns não abatem esse valor. Para um aporte que já conste do extrato, use **Histórico da reserva → Marcar como devolução**. Isso só classifica o aporte existente. Registrar uma movimentação realizada pelo plano exige confirmação e atualiza o extrato e o investimento em conjunto.
 
+O **Saque único da reserva** estima o valor do pior déficit até o fim dos 12 meses, com o prazo no primeiro dia negativo. Se o saldo acima da reserva protegida for insuficiente, separa o valor possível da diferença em aberto. Nesse cenário, as devoluções só começam a partir do mês seguinte ao último saque e preservam o caixa dos meses futuros e a margem configurada. A alternativa de saques conforme a necessidade continua na mesma tela.
+
+Em **Simular desconto de adiantamento salarial**, informe a parcela do salário já recebida que ainda será descontada e escolha o recebimento futuro. Use o campo quando esse recebimento ainda está registrado pelo valor cheio. O desconto vale apenas para a simulação do saque único. Suas transações e seu saldo registrado permanecem os mesmos.
+
 ### Verba semanal e viagens
 
 Em **Plano da reserva → Gastos do dia a dia e viagens**, salve quanto precisa para viver por semana. A projeção separa o saldo da verba na segunda-feira, ou hoje para a semana atual. Compras de alimentação, restaurante, delivery, transporte, lazer e compras pessoais já lançadas naquela semana reduzem a provisão. Contas fixas, parcelas e gastos vinculados a uma viagem seguem no fluxo próprio.

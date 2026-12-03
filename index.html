@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261203-faturas-extrato"></script>
-<script src="./js/storage.js?v=20261203-faturas-extrato"></script>
-<script src="./js/operations.js?v=20261203-faturas-extrato"></script>
-<script src="./js/statements.js?v=20261203-faturas-extrato"></script>
+<script src="./js/finance.js?v=20261203-saque-unico"></script>
+<script src="./js/storage.js?v=20261203-saque-unico"></script>
+<script src="./js/operations.js?v=20261203-saque-unico"></script>
+<script src="./js/statements.js?v=20261203-saque-unico"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -662,7 +662,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261203-faturas-extrato">
+<link rel="stylesheet" href="./v2.css?v=20261203-saque-unico">
 </head>
 <body data-theme="dark" data-page="Home">
 
@@ -1195,14 +1195,32 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 <section class="page workspace-page" id="pageReserve" aria-labelledby="reserveTitle">
   <header class="workspace-heading">
     <h1 id="reserveTitle">Plano da reserva</h1>
-    <p>Acompanhe os saques para cobrir o negativo e as devoluções quando voltar a sobrar dinheiro na sua conta.</p>
     <button type="button" onclick="goPage('Invest')">Ver investimentos</button>
   </header>
+  <article class="workspace-card reserve-single">
+    <h2>Saque único da reserva</h2>
+    <div id="v2ReserveSingle" aria-live="polite"></div>
+    <details>
+      <summary>Simular desconto de adiantamento salarial</summary>
+      <p>Se o adiantamento já entrou no saldo e o salário previsto ainda está pelo valor cheio, informe quanto será descontado e de qual recebimento. Se o salário previsto já está líquido, deixe em branco.</p>
+      <form id="v2ReserveSalary" class="workspace-fields">
+        <label>Valor a descontar (R$)<input name="amount" type="number" min=".01" step=".01"></label>
+        <label>Recebimento que terá o desconto<select name="receipt"></select></label>
+        <button type="button" data-v2-action="clearReserveSalary">Limpar simulação</button>
+      </form>
+      <p id="v2ReserveSalaryStatus" role="status"></p>
+    </details>
+    <details>
+      <summary>Como calculamos o saque único</summary>
+      <p>O valor cobre o pior ponto do caixa previsto, incluindo as contas, a verba semanal e as viagens cadastradas. O saque é previsto até o primeiro dia negativo. As devoluções começam a partir do mês seguinte ao último saque e preservam a margem de segurança até o fim da projeção.</p>
+      <p>A simulação usa os recebimentos previstos e os compromissos cadastrados. A reserva precisa ter liquidez até a data do saque.</p>
+    </details>
+  </article>
   <article class="workspace-card">
-    <h2>Previsão de saques e devoluções</h2>
-    <div id="v2ReserveSteps"></div>
-    <details><summary>Como a previsão funciona</summary>
-      <p>O plano cobre só o negativo, até o valor disponível acima da reserva protegida. Ele sugere devolver apenas o que sobra depois de considerar as contas, a verba semanal, as viagens e a margem de segurança até o fim da projeção de 12 meses.</p>
+    <h2>Alternativa de saques conforme a necessidade</h2>
+    <details><summary>Ver saques e devoluções por data</summary>
+      <div id="v2ReserveSteps"></div>
+      <p>Cada saque cobre o déficit daquele dia até o valor disponível acima da reserva protegida. As devoluções preservam as contas, a verba semanal, as viagens e a margem de segurança da projeção de 12 meses.</p>
       <p>Confirme a liquidez e o prazo de resgate no seu banco. As sugestões são recalculadas com o extrato e não movimentam dinheiro.</p>
     </details>
   </article>
@@ -5378,6 +5396,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261203-faturas-extrato"></script>
+<script src="./js/workspace.js?v=20261203-saque-unico"></script>
 </body>
 </html>
