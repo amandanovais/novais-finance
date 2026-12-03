@@ -190,6 +190,32 @@ test('lançamento vinculado a fatura sem marca de baixa reduz a obrigação virt
   assert.equal(F.invoiceEntries(state).length,0);
 });
 
+test('Cartões identifica faturas do Extrato sem criar cartões ou duplicar lançamentos', () => {
+  const current = '2026-01-12';
+  const through = '2026-02-28';
+  const pending = tx('legacy','2026-01-20',-200,{desc:'Banco Exemplo CC',category:'outros',status:'planned'});
+  const older = tx('previous','2025-12-20',-80,{desc:'Pagamento da fatura do Banco Exemplo (12/2025)',category:'fatura'});
+  const card = {id:'c',name:'Meu cartão',statementName:'Banco Exemplo',limit:1200,closingDay:13,dueDay:20};
+  const state = {initialBalance:1000,transactions:[pending,older,
+    tx('other','2026-01-23',-30,{desc:'Fatura de internet',category:'servicos',status:'planned'}),
+    tx('generic','2026-01-25',-30,{desc:'Fatura cartão de crédito',category:'fatura',status:'planned'}),
+    tx('linked','2026-01-02',-10,{desc:'Cartão de crédito vinculado',invoiceRef:{cardId:'c',invoiceKey:'2025-12'}}),
+    tx('transfer','2026-01-02',-10,{desc:'Outra Conta CC',kind:'transfer'})
+  ]};
+  const original = structuredClone(state);
+  const unregistered = F.statementCardBills(state,current);
+  assert.equal(unregistered.length,1);
+  assert.equal(unregistered[0].name,'Banco Exemplo');
+  assert.equal(unregistered[0].entry,pending);
+  assert.deepEqual(unregistered[0].rows,[older,pending]);
+  assert.equal(unregistered[0].pending,true);
+  assert.equal(unregistered[0].card,undefined);
+  assert.deepEqual(state,original);
+  const registered = {...state,cards:[card]};
+  assert.equal(F.statementCardBills(registered,current)[0].card,card);
+  assert.equal(F.ledger(registered,current,through).end,F.ledger(state,current,through).end);
+});
+
 test('saldo no cabeçalho fecha cada dia com todas as movimentações da conta', () => {
   const date = '2026-12-02';
   const state = { initialBalance:1000, transactions:[

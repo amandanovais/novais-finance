@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261202-teto-cartao"></script>
-<script src="./js/storage.js?v=20261202-teto-cartao"></script>
-<script src="./js/operations.js?v=20261202-teto-cartao"></script>
-<script src="./js/statements.js?v=20261202-teto-cartao"></script>
+<script src="./js/finance.js?v=20261203-faturas-extrato"></script>
+<script src="./js/storage.js?v=20261203-faturas-extrato"></script>
+<script src="./js/operations.js?v=20261203-faturas-extrato"></script>
+<script src="./js/statements.js?v=20261203-faturas-extrato"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -662,7 +662,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261202-teto-cartao">
+<link rel="stylesheet" href="./v2.css?v=20261203-faturas-extrato">
 </head>
 <body data-theme="dark" data-page="Home">
 
@@ -1477,14 +1477,14 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 <div class="modal-overlay" id="cardModal"><div class="modal">
   <div class="modal-handle"></div>
   <div class="modal-title"><span id="cardModalTitle">Novo cartão</span><div class="modal-close" onclick="closeModal('cardModal')">✕</div></div>
-  <div class="form-group"><label class="form-label">Nome do cartão</label><input class="form-input" id="cardName" placeholder="Ex: Nubank, Inter..."></div>
+  <div class="form-group"><label class="form-label" for="cardName">Nome do cartão</label><input class="form-input" id="cardName" placeholder="Ex: Nubank, Inter..."></div>
   <div class="form-row">
     <div class="form-group"><label class="form-label">Emoji</label><input class="form-input" id="cardEmoji" placeholder="💳" maxlength="4" value="💳"></div>
-    <div class="form-group"><label class="form-label">Limite (R$)</label><input class="form-input" id="cardLimit" type="number" placeholder="5000" step="0.01"></div>
+    <div class="form-group"><label class="form-label" for="cardLimit">Limite (R$)</label><input class="form-input" id="cardLimit" type="number" placeholder="5000" min="0" step="0.01"></div>
   </div>
   <div class="form-row">
-    <div class="form-group"><label class="form-label">Dia fechamento</label><input class="form-input" id="cardClose" type="number" min="1" max="31" placeholder="20"></div>
-    <div class="form-group"><label class="form-label">Dia vencimento</label><input class="form-input" id="cardDue" type="number" min="1" max="31" placeholder="10"></div>
+    <div class="form-group"><label class="form-label" for="cardClose">Dia de fechamento</label><input class="form-input" id="cardClose" type="number" min="1" max="31" placeholder="20"></div>
+    <div class="form-group"><label class="form-label" for="cardDue">Dia de vencimento</label><input class="form-input" id="cardDue" type="number" min="1" max="31" placeholder="10"></div>
   </div>
   <div class="form-group" id="cardOwnerGroup">
     <label class="form-label">De quem é?</label>
@@ -4083,7 +4083,10 @@ function renderColorPicker(){
     `<div class="color-dot ${c.hex===cardEditColor?'selected':''}" style="background:${c.hex}" onclick="cardEditColor='${c.hex}';renderColorPicker()"></div>`
   ).join('');
 }
-function openCardModal(editId){
+function openCardModal(editId,statementBill){
+  const modal=document.getElementById('cardModal');
+  modal.dataset.statementKey=statementBill?.key || '';
+  modal.dataset.statementName=statementBill?.name || '';
   if(S.partner.enabled){document.getElementById('cardOwnerGroup').style.display='block';document.getElementById('cardOwnerPartnerName').textContent=getPartnerName();document.getElementById('cardOwnerPartnerEmoji').textContent=getPartnerEmoji();}
   else{document.getElementById('cardOwnerGroup').style.display='none';}
   if(editId){
@@ -4095,28 +4098,37 @@ function openCardModal(editId){
     cardEditColor=card.color||'#7C4DFF';setCardOwner(card.owner||'me');
     document.getElementById('cardDeleteBtn').style.display='block';
   } else {
-    document.getElementById('cardModalTitle').textContent='Novo cartão';
-    ['cardName','cardEmoji','cardLimit','cardClose','cardDue'].forEach(id=>document.getElementById(id).value=id==='cardEmoji'?'💳':'');
+    document.getElementById('cardModalTitle').textContent=statementBill ? 'Completar dados do cartão' : 'Novo cartão';
+    ['cardLimit','cardClose','cardDue'].forEach(id=>document.getElementById(id).value='');
+    document.getElementById('cardName').value=statementBill?.name || '';
+    document.getElementById('cardEmoji').value='💳';
     document.getElementById('cardEditId').value='';cardEditColor='#7C4DFF';setCardOwner('me');
     document.getElementById('cardDeleteBtn').style.display='none';
   }
   renderColorPicker();openModal('cardModal');
+  if(statementBill) document.getElementById('cardLimit').focus();
 }
 function saveCard(){
   const name=document.getElementById('cardName').value.trim();
   const emoji=document.getElementById('cardEmoji').value.trim()||'💳';
   const limit=parseFloat(document.getElementById('cardLimit').value);
-  const closingDay=parseInt(document.getElementById('cardClose').value);
-  const dueDay=parseInt(document.getElementById('cardDue').value);
+  const closingDay=document.getElementById('cardClose').valueAsNumber;
+  const dueDay=document.getElementById('cardDue').valueAsNumber;
   const editId=document.getElementById('cardEditId').value;
-  if(!name||isNaN(limit)||isNaN(closingDay)||isNaN(dueDay)){alert('Preencha tudo!');return;}
-  if(closingDay<1||closingDay>31||dueDay<1||dueDay>31){alert('Dias inválidos!');return;}
+  const {statementKey,statementName}=document.getElementById('cardModal').dataset;
+  if(!name||!Number.isFinite(limit)||limit<0||limit>Number.MAX_SAFE_INTEGER/100){alert('Informe o nome e um limite bancário válido.');return;}
+  if(![closingDay,dueDay].every(day=>Number.isInteger(day)&&day>=1&&day<=31)){alert('Informe dias de fechamento e vencimento entre 1 e 31.');return;}
   const owner=S.partner.enabled?cardEditOwner:'me';
   if(editId){
     const card=S.cards.find(c=>c.id===editId);if(!card)return;
     Object.assign(card,{name,emoji,limit,closingDay,dueDay,owner,color:cardEditColor});
   } else {
-    S.cards.push({id:genId(),name,emoji,limit,closingDay,dueDay,owner,color:cardEditColor,archived:false,createdAt:Date.now()});
+    if(statementKey && F.statementCardBills(S,td()).some(bill=>bill.key===statementKey && bill.card)){
+      closeModal('cardModal');
+      return showToast('Os dados desse cartão já foram preenchidos.');
+    }
+    S.cards.push({id:genId(),name,emoji,limit,closingDay,dueDay,owner,color:cardEditColor,archived:false,createdAt:Date.now(),
+      ...(statementName ? {statementName} : {})});
   }
   closeModal('cardModal');sync();renderCardsPage();
   showToast(editId?'Cartão atualizado!':'Cartão criado!');
@@ -5366,6 +5378,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261202-teto-cartao"></script>
+<script src="./js/workspace.js?v=20261203-faturas-extrato"></script>
 </body>
 </html>

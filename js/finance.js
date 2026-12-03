@@ -121,6 +121,43 @@
   function compare(a, b) {
     return a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id));
   }
+  const creditPrefix = /^cart[aã]o de cr[eé]dito\s+/i;
+  const creditSuffix = /\s+(?:cc|cart[aã]o de cr[eé]dito)\.?$/i;
+  const billingMonth = /\s+\(?(?:\d{4}-\d{2}|\d{2}\/\d{4})\)?$/;
+  const cardNameKey = name => name.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'');
+  function statementCardName(description) {
+    return String(description || '').trim().replace(/\s+/g,' ').replace(billingMonth,'')
+      .replace(/^(?:pagamento\s+(?:da\s+)?)?fatura(?:\s+(?:do|da|de))?(?:\s+|$)/i,'')
+      .replace(/^cart[aã]o(?:\s+de\s+cr[eé]dito)?(?:\s+|$)/i,'')
+      .replace(creditSuffix,'').replace(/\s+fatura$/i,'').trim();
+  }
+  function statementCardBills(state,today) {
+    const groups = new Map();
+    for (const row of state.transactions || []) {
+      if (!(row.amount<0) || !validDate(row.date) || row.invoiceRef || internal(row)) continue;
+      const description = String(row.desc || '').trim().replace(billingMonth,'');
+      if (row.category!=='fatura' && kind(row)!=='invoice' &&
+        !creditPrefix.test(description) && !creditSuffix.test(description)) continue;
+      const name = statementCardName(description);
+      const key = cardNameKey(name);
+      if (!/\p{L}/u.test(key) || /^(?:fatura|pagamento|cartao(?: de credito)?|credito|cc)$/.test(key)) continue;
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(row);
+    }
+    const cards = new Map();
+    for (const card of state.cards || []) {
+      for (const name of [card.name,card.statementName]) {
+        const key = cardNameKey(statementCardName(name));
+        if (key && (!cards.has(key) || cards.get(key).archived)) cards.set(key,card);
+      }
+    }
+    return [...groups].map(([key,rows])=>{
+      rows.sort(compare);
+      const pending = rows.find(row=>!realized(row,today));
+      const entry = pending || rows.at(-1);
+      return { key, name:statementCardName(entry.desc), entry, rows, pending:!!pending, card:cards.get(key) };
+    }).sort((a,b)=>Number(!!a.card)-Number(!!b.card) || a.name.localeCompare(b.name,'pt-BR'));
+  }
   function unit(row, scope) {
     const amount = cents(row.amount);
     if (scope === 'combined') return amount;
@@ -597,7 +634,7 @@
     });
   }
   return { cents, brl, validDate, monthlyDate, monthlyPlannedRows, installmentPlannedRows, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
-    cardInstallments, invoiceEntries, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
+    cardInstallments, invoiceEntries, statementCardBills, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
     cashWindow, closingBalances, statementMonth, tripBudgetProvisions, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan,
     cashAfterReserve, cardLimitAvailable, cardPaymentDate, cardBuyingPower, wealthHistory, months };
 });
