@@ -15,6 +15,10 @@ window.V2 = (() => {
   const set = (id, markup) => { byId(id).innerHTML = markup; };
   const value = (form, name) => form.elements[name].value;
   const amount = (form, name = 'amount') => F.cents(value(form, name));
+  function buyTotal(form) {
+    const original = amount(form);
+    return original + Math.round(original*Number(value(form,'interest'))/100);
+  }
   const allCategories = () => [...getAllCats().map(c => c.id), 'fatura', 'investimento', 'salario'];
   const dateFmt = date => date ? dateLabel(date) : '—';
   const metric = rows => '<dl class="workspace-metrics">' + rows.map(([label,val]) =>
@@ -69,6 +73,62 @@ window.V2 = (() => {
     return [today.slice(0,7) + '-01', F.monthEnd(today)];
   }
 
+  const weekRange = ({start,end}) => [start,end].map(date=>date.slice(5).split('-').reverse().join('/')).join(' a ');
+  function weeklyNumbers(week) {
+    return metric([['Já gasto',money(week.spent)],
+      ...(week.planned ? [[week.planned<0?'Estornos previstos':'Já previsto',money(Math.abs(week.planned))]] : []),
+      [week.over?'Acima da verba':'Resta na semana',money(week.over || week.left)]]);
+  }
+  function renderWeeklyPreview(id,date,amount,details,{card=false,excludePurchase,installments=1}={}) {
+    const target = byId(id);
+    if (!F.validDate(date)) {
+      target.hidden = true;
+      return;
+    }
+    const entered = amount>0 && amount<=Number.MAX_SAFE_INTEGER/100;
+    const draft = {date,amount:entered ? (card?amount:-amount) : 0,...details};
+    const week = F.weeklyLiving(S,date,td(),{draft,card,excludePurchase});
+    let result = '';
+    if (entered && week.added) {
+      const status = week.afterOver ? 'Passa da verba em '+money(week.afterOver) :
+        'Cabe na verba. Restam '+money(week.afterLeft)+' depois deste gasto.';
+      result = '<p class="'+(week.afterOver?'weekly-warning':'weekly-positive')+'"><strong>'+text(status)+'</strong></p>';
+      if (card && installments>1) result += '<p>O total da compra entra na verba da semana. As parcelas entram nas faturas.</p>';
+    } else if (entered) {
+      result = '<p>Este lançamento fica fora da verba do dia a dia.</p>';
+    }
+    target.hidden = false;
+    set(id,'<strong>Verba da semana</strong> <small>'+text(weekRange(week))+'</small>' +
+      (week.limit ? '<p class="weekly-limit">Limite de '+text(money(week.limit))+'</p>'+weeklyNumbers(week)+result +
+        (entered && week.added ? '<p>Confira o saldo futuro em Posso comprar?</p>' : '') :
+        '<p>Defina sua verba semanal no Plano da reserva.</p>'));
+  }
+
+  function renderWeeklyPreviews() {
+    if (byId('addModal').classList.contains('open')) {
+      const target = byId('v2AddWeekly');
+      if (editType==='income') target.hidden = true;
+      else renderWeeklyPreview('v2AddWeekly',byId('fDate').value,byId('fAmount').valueAsNumber,{
+        category:editCat,recurrence:editRec,owner:S.partner.enabled?editOwner:'me',splitMe:Number(byId('fSplitMe').value)
+      });
+    }
+    if (byId('purchaseModal').classList.contains('open')) {
+      const card = S.cards.find(row=>row.id===purchaseSelectedCardId);
+      if (!card) byId('v2PurchaseWeekly').hidden = true;
+      else renderWeeklyPreview('v2PurchaseWeekly',byId('pDate').value,byId('pAmount').valueAsNumber,{
+        category:purchaseEditCat,owner:['me','partner'].includes(card.owner)?card.owner:purchaseEditOwner,
+        splitMe:Number(byId('pSplitMe').value),subscription:byId('pSubscription').checked
+      },{card:true,excludePurchase:byId('purchaseEditId').value || undefined,installments:Number(byId('pInstallments').value)});
+    }
+    if (activePanel==='Buy' && byId('pagePlan').classList.contains('active')) {
+      const form = byId('v2BuyForm');
+      const original = form.elements.amount.valueAsNumber;
+      const total = original>0 && original<=Number.MAX_SAFE_INTEGER/100 ? buyTotal(form)/100 : 0;
+      renderWeeklyPreview('v2BuyWeekly',value(form,'date'),total,{category:value(form,'category')},
+        {card:!!value(form,'card'),installments:Number(value(form,'count'))});
+    }
+  }
+
   function dashboard() {
     const today = td();
     const cash = cashForecast();
@@ -78,12 +138,10 @@ window.V2 = (() => {
     const short = F.cashWindow(cash, next?.date || month.through);
     const stats = F.monthly(S, today.slice(0,7), today);
     const pending = (p().reconciliations || []).some(row => !row.superseded && row.remainingCents && row.owner === 'me');
-    const [monday, sunday] = rangeFor('weekly', today);
-    const used = categories().reduce((sum, [id]) => sum + F.categorySpend(S, id, monday, sunday, today), 0);
-    const livingEnabled = Number(p().weeklyLivingCents)>0;
-    const provision = cash.entries.find(row=>row.id==='living_'+monday);
-    const weekly = livingEnabled ? -(provision?.amountCents || 0) :
-      p().weeklyCapCents ? Math.max(0, Math.min(cash.safe, p().weeklyCapCents - used)) : cash.safe;
+    const weekly = F.weeklyLiving(S,today,today);
+    const recoveryLeft = !weekly.limit && p().weeklyCapCents>0 ?
+      Math.max(0,Math.min(cash.safe,p().weeklyCapCents - categories().reduce((sum,[id])=>
+        sum + F.categorySpend(S,id,weekly.start,weekly.end,today),0))) : null;
     const monthEntries = cash.entries.filter(row => row.date <= month.through);
     const liabilities = -monthEntries.filter(row => ['invoice','agreement'].includes(F.kind(row)))
       .reduce((sum,row) => sum + row.amountCents,0);
@@ -113,11 +171,18 @@ window.V2 = (() => {
         </nav>
       </header>
       <div class="home-grid">
+        <article class="workspace-card home-card home-weekly">
+          <h2>Quanto resta para esta semana?</h2>
+          ${weekly.limit ? '<p class="home-period">'+text(weekRange(weekly))+' · '+text(money(weekly.limit))+' para o dia a dia</p>'+
+            weeklyNumbers(weekly) : '<p>Defina quanto quer gastar com o dia a dia por semana.</p>'+
+            (recoveryLeft==null ? '' : metric([['Teto de recuperação restante',money(recoveryLeft)]]))}
+          ${button(weekly.limit?'Editar verba semanal':'Definir verba semanal','weeklyConfig')}
+        </article>
         <article class="workspace-card home-card home-cash">
           <h2>Dinheiro em conta</h2>
           <dl class="home-key-figures">
             ${focus('Saldo bancário registrado', cash.current, cash.current < 0 ? 'home-risk-value' : '')}
-            ${focus('Livre para gastar', cash.safe, cash.safe > 0 ? 'home-positive' : '')}
+            ${focus(weekly.limit?'Sobra além da verba semanal':'Livre para gastar', cash.safe, cash.safe > 0 ? 'home-positive' : '')}
           </dl>
           ${credit.max == null ? '' : '<p class="home-note">Teto para uma compra extra no cartão em 1× <strong>' +
             text(money(credit.max)) + '</strong> ' + button('Ver por cartão','shortcut','Cards') + '</p>'}
@@ -132,7 +197,6 @@ window.V2 = (() => {
               ${focus('Saídas previstas no período', short.outflow, '')}
               ${focus('Falta em caixa no período', short.needed, status, short.needed ? dateLine(short.lowestDate, ' · ponto mais baixo') : '')}
             </dl>
-            <p class="home-note">${livingEnabled ? 'Verba ainda prevista para esta semana' : 'Orçamento semanal disponível'} <strong>${text(money(weekly))}</strong></p>
           </div>
         </article>
         <article class="workspace-card home-card home-month">
@@ -656,6 +720,7 @@ window.V2 = (() => {
   function render() {
     const current = document.querySelector('.page.active')?.id;
     if (!current) return;
+    renderWeeklyPreviews();
     if (current === 'pageHome') { dashboard(); return; }
     if (current === 'pageCards') return;
     if (current === 'pageReserve') { renderReservePlanner(); return; }
@@ -685,7 +750,10 @@ window.V2 = (() => {
       if (activePanel==='Cash') renderCash();
       if (activePanel==='Forecast') renderForecast();
       if (activePanel==='Cycle') renderCycles();
-      if (activePanel==='Buy') renderWishes();
+      if (activePanel==='Buy') {
+        renderWeeklyPreviews();
+        renderWishes();
+      }
       if (activePanel==='Protect') renderProtect();
     }
   }
@@ -956,6 +1024,12 @@ window.V2 = (() => {
 
   const actions = {
     undo:undoAction,
+    weeklyConfig:()=>{
+      goPage('Reserve');
+      const section=byId('weeklyLivingConfig');
+      section.focus({preventScroll:true});
+      section.scrollIntoView({block:'start'});
+    },
     shortcut:id=>{
       if (id === 'Plan') openPlan('Cash');
       else if (id === 'More' || Object.hasOwn(shortcuts,id)) goPage(id);
@@ -1152,12 +1226,17 @@ window.V2 = (() => {
   submit('v2BudgetForm',form=>local([{type:'createBudget',category:value(form,'category'),period:value(form,'period'),
     amountCents:amount(form),thresholds:value(form,'thresholds').split(',').map(value=>Number(value.trim()))}]));
   submit('v2BuyForm',form=>{
-    const original=amount(form), interest=Number(value(form,'interest')), count=Number(value(form,'count')), cardId=value(form,'card');
-    const total=original+Math.round(original*interest/100);
+    const count=Number(value(form,'count')), cardId=value(form,'card');
+    const total=buyTotal(form);
     const common={desc:value(form,'desc').trim(),category:value(form,'category'),date:value(form,'date')};
     if (!cardId && count!==1) throw new Error('Escolha um cartão para parcelar.');
     return simulateBuy(cardId ? {type:'createInstallment',...common,cardId,installments:count,amountCents:total} :
       {type:'createTransaction',...common,amountCents:-total});
+  });
+  byId('v2BuyForm').addEventListener('input',renderWeeklyPreviews);
+  const weeklyInputs = new Set(['fAmount','fDate','fSplitMe','fSplitPartner','pAmount','pDate','pSplitMe','pSplitPartner','pSubscription','pInstallments']);
+  document.addEventListener('input',event=>{
+    if (weeklyInputs.has(event.target.id)) renderWeeklyPreviews();
   });
   submit('v2ReconcileItem',form=>{
     const kind=value(form,'kind'), owner=byId('v2Reconcile').elements.owner.value, desc=value(form,'desc').trim();
@@ -1262,6 +1341,6 @@ window.V2 = (() => {
     byId('v2BuyForm').elements.date.value=td();
     byId('v2ReviewStatement').hidden=true;
   }
-  return { render, renderCards, renderClosing, panel, togglePrivacy, clearSession, openChatGPT, clearMove:()=>{move=null;render();},
+  return { render, renderCards, renderClosing, renderWeeklyPreviews, panel, togglePrivacy, clearSession, openChatGPT, clearMove:()=>{move=null;render();},
     applyMove:()=>void guarded(applyMove), reviewStatement:()=>void guarded(reviewStatement) };
 })();

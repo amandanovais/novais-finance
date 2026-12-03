@@ -308,33 +308,62 @@
   }
   const livingCategories = new Set(['alimentacao','restaurantes','delivery','transporte','lazer','compras']);
   const weekStart = date => plusDays(date,-((new Date(day(date)).getUTCDay()+6)%7));
-  function livingProvisions(state,today,until,recorded) {
-    const limit = state.v2?.weeklyLivingCents;
-    if (!Number.isSafeInteger(limit) || limit <= 0 || until<today) return [];
+  const livingLimit = state => Number.isSafeInteger(state.v2?.weeklyLivingCents) ?
+    Math.max(0,state.v2.weeklyLivingCents) : 0;
+  function livingAmount(row, card) {
+    if (!validDate(row.date) || !livingCategories.has(row.category)) return 0;
+    if (card) return row.subscription ? 0 : unit(row,'me');
+    if (!['expense','refund'].includes(kind(row)) || ['monthly','installment'].includes(row.recurrence)) return 0;
+    return -unit(row,'me');
+  }
+  function livingSpending(state,today,recorded,excludePurchase) {
     const tripItems = (state.v2?.trips || []).flatMap(trip=>trip.items || []);
     const tripTransactions = new Set(tripItems.filter(row=>row.transactionId).map(row=>String(row.transactionId)));
     const tripPurchases = new Set(tripItems.filter(row=>row.purchaseId).map(row=>String(row.purchaseId)));
     const spent = new Map();
-    const addSpend = (date,amount) => {
+    const addSpend = (date,amount,posted) => {
+      if (!amount) return;
       const week = weekStart(date);
-      spent.set(week,(spent.get(week)||0)+amount);
+      const bucket = spent.get(week) || { spent:0, planned:0 };
+      bucket[posted?'spent':'planned'] += amount;
+      spent.set(week,bucket);
     };
     for (const row of recorded) {
-      if (!livingCategories.has(row.category) || !['expense','refund'].includes(kind(row)) ||
-        ['monthly','installment'].includes(row.recurrence) || tripTransactions.has(String(row.id))) continue;
-      addSpend(row.date,-unit(row,'me'));
+      if (!tripTransactions.has(String(row.id))) addSpend(row.date,livingAmount(row,false),realized(row,today));
     }
     const cardIds = new Set((state.cards || []).map(row=>String(row.id)));
     for (const row of state.cardPurchases || []) {
-      if (validDate(row.date) && cardIds.has(String(row.cardId)) &&
-        livingCategories.has(row.category) && !row.subscription && !tripPurchases.has(String(row.id))) {
-        addSpend(row.date,unit(row,'me'));
+      if ((excludePurchase==null || String(row.id)!==String(excludePurchase)) &&
+        cardIds.has(String(row.cardId)) && !tripPurchases.has(String(row.id))) {
+        addSpend(row.date,livingAmount(row,true),row.date<=today);
       }
     }
+    return spent;
+  }
+  function weeklyLiving(state,date,today,{draft,card=false,excludePurchase}={}) {
+    const start = weekStart(date), end = plusDays(start,6);
+    const limit = livingLimit(state);
+    const living = limit ? livingSpending(state,today,state.transactions || [],excludePurchase).get(start) : null;
+    const rawSpent = living?.spent || 0;
+    const total = rawSpent+(living?.planned || 0);
+    const spent = Math.max(0,rawSpent);
+    const used = Math.max(0,total);
+    const linked = excludePurchase!=null && (state.v2?.trips || []).some(trip=>(trip.items || [])
+      .some(row=>row.purchaseId && String(row.purchaseId)===String(excludePurchase)));
+    const added = draft && !linked ? Math.max(0,livingAmount(draft,card)) : 0;
+    const after = added ? Math.max(0,total+added) : used;
+    return {start,end,limit,spent,planned:used-spent,left:Math.max(0,limit-used),over:Math.max(0,used-limit),
+      added,afterLeft:Math.max(0,limit-after),afterOver:Math.max(0,after-limit)};
+  }
+  function livingProvisions(state,today,until,recorded) {
+    const limit = livingLimit(state);
+    if (!limit || until<today) return [];
+    const spending = livingSpending(state,today,recorded);
 
     const result = [];
     for (let week=weekStart(today); week<=until; week=plusDays(week,7)) {
-      const amount = limit-Math.max(0,spent.get(week)||0);
+      const bucket = spending.get(week);
+      const amount = limit-Math.max(0,bucket ? bucket.spent+bucket.planned : 0);
       if (amount>0) result.push({id:'living_'+week,desc:'Verba semanal para o dia a dia',
         date:week<today?today:week, amount:-amount/100, owner:'me',kind:'living',category:'outros',
         status:'planned', isVirtualLiving:true});
@@ -651,6 +680,6 @@
   }
   return { cents, brl, validDate, monthlyDate, monthlyPlannedRows, installmentPlannedRows, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
     cardInstallments, invoiceEntries, statementCardBills, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
-    cashWindow, closingBalances, statementMonth, tripBudgetProvisions, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan,
+    cashWindow, closingBalances, statementMonth, weeklyLiving, tripBudgetProvisions, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan,
     cashAfterReserve, cardLimitAvailable, cardPaymentDate, cardBuyingPower, wealthHistory, months };
 });

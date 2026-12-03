@@ -325,3 +325,28 @@ body[data-page]:not([data-page="Tx"]) .plan-tabs button[aria-pressed="false"] {
   color:var(--home-action-text);
   border-color:var(--green);
 }
+.home-weekly {
+  grid-column:1 / -1;
+  background:var(--home-cash-bg);
+  border-color:var(--green);
+}
+.home-weekly button { color:var(--green); background:var(--green-bg); }
+#weeklyLivingConfig { scroll-margin-top:5.5rem; }
+.weekly-preview {
+  padding:.8rem;
+  margin:0 0 1rem;
+  background:var(--green-bg);
+  border:1px solid var(--border2);
+  border-radius:.8rem;
+}
+.weekly-preview[hidden] { display:none; }
+.weekly-preview small { color:var(--text3); margin-inline-start:.25rem; }
+.weekly-preview p { margin:.45rem 0 0; font-size:.88rem; line-height:1.45; }
+.weekly-preview .workspace-metrics {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,7.5rem),1fr));
+  gap:.45rem;
+  margin:.55rem 0 0;
+}
+.weekly-preview .workspace-metrics div { padding:.55rem; }
+.weekly-preview .weekly-positive { color:var(--green); }
+.weekly-preview .weekly-warning { color:var(--red); }

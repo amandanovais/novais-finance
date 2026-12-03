@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261203-saque-unico"></script>
-<script src="./js/storage.js?v=20261203-saque-unico"></script>
-<script src="./js/operations.js?v=20261203-saque-unico"></script>
-<script src="./js/statements.js?v=20261203-saque-unico"></script>
+<script src="./js/finance.js?v=20261203-verba-na-compra"></script>
+<script src="./js/storage.js?v=20261203-verba-na-compra"></script>
+<script src="./js/operations.js?v=20261203-verba-na-compra"></script>
+<script src="./js/statements.js?v=20261203-verba-na-compra"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -662,7 +662,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261203-saque-unico">
+<link rel="stylesheet" href="./v2.css?v=20261203-verba-na-compra">
 </head>
 <body data-theme="dark" data-page="Home">
 
@@ -1115,7 +1115,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     <article class="workspace-card"><h2>Margens de segurança</h2>
       <form id="v2Settings" class="workspace-fields">
         <label>Margem de caixa (R$)<input name="margin" type="number" min="0" step=".01" required></label>
-        <label>Limite semanal (R$)<input name="weekly" type="number" min="0" step=".01" required></label>
+        <label>Teto semanal de recuperação (R$)<input name="weekly" type="number" min="0" step=".01" required></label>
         <label>Reserva protegida (R$)<input name="reserve" type="number" min="0" step=".01" required></label>
         <button type="submit">Salvar limites</button>
       </form>
@@ -1138,6 +1138,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
         <label>Data da compra<input name="date" type="date" required></label>
         <button type="submit">Simular compra</button>
       </form>
+      <div id="v2BuyWeekly" class="weekly-preview" aria-live="polite" hidden></div>
       <div id="v2BuyResult" aria-live="polite"></div>
     </article>
     <article class="workspace-card"><h2>Lista de desejos</h2><p>Compras não essenciais podem ficar em reflexão por 72 horas.</p><div id="v2Wishes"></div></article>
@@ -1224,14 +1225,14 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
       <p>Confirme a liquidez e o prazo de resgate no seu banco. As sugestões são recalculadas com o extrato e não movimentam dinheiro.</p>
     </details>
   </article>
-  <article class="workspace-card reserve-plan-card">
-    <h2>Gastos do dia a dia e viagens</h2>
+  <article class="workspace-card reserve-plan-card" id="weeklyLivingConfig" tabindex="-1">
+    <h2>Verba semanal para o dia a dia</h2>
     <form id="v2WeeklyLivingForm" class="workspace-fields">
       <label>Verba por semana (R$)<input name="amount" type="number" min="0" step=".01" required></label>
       <button type="submit">Salvar verba semanal</button>
     </form>
     <p id="v2WeeklyLivingStatus" role="status"></p>
-    <p>O dinheiro é separado no início da semana, descontando o que já está lançado em alimentação, transporte, lazer e compras do dia a dia. Use zero para desativar.</p>
+    <p>O limite vale de segunda a domingo para alimentação, restaurantes, delivery, transporte, lazer e compras. O app desconta os gastos já registrados e guarda o restante na previsão de caixa. Use zero para desativar.</p>
     <button type="button" data-v2-action="reserveTripPlan">Planejar gastos de viagem</button>
   </article>
   <article class="workspace-card reserve-plan-card">
@@ -1359,9 +1360,10 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   </div>
   <div class="form-group"><label class="form-label">Descrição</label><input class="form-input" id="fDesc" placeholder="Ex: Almoço, Netflix..."></div>
   <div class="form-row">
-    <div class="form-group"><label class="form-label">Valor</label><input class="form-input" id="fAmount" placeholder="0,00" type="number" inputmode="decimal" step="0.01"></div>
-    <div class="form-group"><label class="form-label">Data</label><input class="form-input" id="fDate" type="date"></div>
+    <div class="form-group"><label class="form-label" for="fAmount">Valor</label><input class="form-input" id="fAmount" placeholder="0,00" type="number" inputmode="decimal" step="0.01"></div>
+    <div class="form-group"><label class="form-label" for="fDate">Data</label><input class="form-input" id="fDate" type="date"></div>
   </div>
+  <div id="v2AddWeekly" class="weekly-preview" aria-live="polite" hidden></div>
   <div id="splitGroup" style="display:none">
     <div class="form-row">
       <div class="form-group"><label class="form-label">Sua parte %</label><input class="form-input" id="fSplitMe" type="number" min="0" max="100" value="50" oninput="updateSplitHint('f')"></div>
@@ -1527,9 +1529,10 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   <div class="form-group"><label class="form-label">Cartão</label><div class="card-picker" id="purchaseCardPicker"></div></div>
   <div class="form-group"><label class="form-label">Descrição</label><input class="form-input" id="pDesc" placeholder="Ex: Mercado, iFood..."></div>
   <div class="form-row">
-    <div class="form-group"><label class="form-label">Valor total</label><input class="form-input" id="pAmount" type="number" step="0.01" placeholder="0,00"></div>
-    <div class="form-group"><label class="form-label">Data</label><input class="form-input" id="pDate" type="date"></div>
+    <div class="form-group"><label class="form-label" for="pAmount">Valor total</label><input class="form-input" id="pAmount" type="number" step="0.01" placeholder="0,00"></div>
+    <div class="form-group"><label class="form-label" for="pDate">Data</label><input class="form-input" id="pDate" type="date"></div>
   </div>
+  <div id="v2PurchaseWeekly" class="weekly-preview" aria-live="polite" hidden></div>
   <div class="form-row">
     <div class="form-group"><label class="form-label">Parcelas</label><input class="form-input" id="pInstallments" type="number" min="1" max="48" value="1"></div>
     <div class="form-group"><label class="form-label">&nbsp;</label><div style="font-size:11px;color:var(--text3);padding:12px 0" id="pInstallmentHint">À vista</div></div>
@@ -2365,7 +2368,10 @@ function changeMonth(d) {
   renderAll();
 }
 
-function openModal(id)  { document.getElementById(id).classList.add('open'); }
+function openModal(id)  {
+  document.getElementById(id).classList.add('open');
+  if (id==='addModal' || id==='purchaseModal') window.V2?.renderWeeklyPreviews();
+}
 function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 
 document.querySelectorAll('.modal-overlay').forEach(o => {
@@ -2668,6 +2674,7 @@ function setType(t) {
   document.getElementById('fMonthlyEarlyLabel').hidden=t!=='income';
   document.getElementById('typeOut').className='type-btn'+(t==='expense'?' act-out':'');
   document.getElementById('typeIn').className ='type-btn'+(t==='income'?' act-in':'');
+  window.V2?.renderWeeklyPreviews();
 }
 function setRec(r,el) {
   editRec=r;
@@ -2675,6 +2682,7 @@ function setRec(r,el) {
   el.classList.add('active');
   document.getElementById('instGroup').style.display=r==='installment'?'block':'none';
   document.getElementById('endDateGroup').style.display=r==='monthly'?'block':'none';
+  window.V2?.renderWeeklyPreviews();
 }
 function renderCatPick() {
   document.getElementById('catPicker').innerHTML = getAllCats().map(c=>{
@@ -2683,6 +2691,7 @@ function renderCatPick() {
       style="background:${htmlText(bg)};color:${htmlText(c.color)};${c.id===editCat?'border-color:'+htmlText(c.color):''}"
       onclick="editCat='${c.id}';renderCatPick()">${htmlText(c.emoji)} ${htmlText(c.name)}</div>`;
   }).join('');
+  window.V2?.renderWeeklyPreviews();
 }
 
 function openAddM(forceOwner) {
@@ -3093,6 +3102,7 @@ function setOwner(o) {
   document.getElementById('owner'+{me:'Me',partner:'Partner',shared:'Shared'}[o]).className='owner-pill-btn act-'+o;
   document.getElementById('splitGroup').style.display=o==='shared'?'block':'none';
   if (o==='shared') updateSplitHint('f');
+  window.V2?.renderWeeklyPreviews();
 }
 function setEditOwner(o) {
   editModalOwner=o;
@@ -4169,6 +4179,7 @@ function setPurchaseOwner(o){
   document.getElementById('purchaseOwner'+{me:'Me',partner:'Partner',shared:'Shared'}[o]).className='owner-pill-btn act-'+o;
   document.getElementById('purchaseSplitGroup').style.display=o==='shared'?'block':'none';
   if(o==='shared')updateSplitHint('p');
+  window.V2?.renderWeeklyPreviews();
 }
 function renderPurchaseCardPicker(){
   document.getElementById('purchaseCardPicker').innerHTML=S.cards.filter(c=>!c.archived).map(c=>{
@@ -4194,6 +4205,7 @@ function renderPurchaseCatPick(){
     const bg=c.bg||hexToBg(c.color);
     return `<div class="cat-chip ${c.id===purchaseEditCat?'selected':''}" style="background:${htmlText(bg)};color:${htmlText(c.color)};${c.id===purchaseEditCat?'border-color:'+htmlText(c.color):''}" onclick="purchaseEditCat='${c.id}';renderPurchaseCatPick()">${htmlText(c.emoji)} ${htmlText(c.name)}</div>`;
   }).join('');
+  window.V2?.renderWeeklyPreviews();
 }
 function updateInstallSimulator(){
   const n=parseInt(document.getElementById('pInstallments').value)||1;
@@ -5396,6 +5408,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261203-saque-unico"></script>
+<script src="./js/workspace.js?v=20261203-verba-na-compra"></script>
 </body>
 </html>
