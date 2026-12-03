@@ -231,7 +231,7 @@ async function main() {
     await long.getByRole('button',{name:'Ver mês do menor saldo'}).click();
     assert.equal(await b.locator('#v2CashMonth').inputValue(),'2027-03');
     await b.getByRole('button',{name:'Início',exact:true}).click();
-    assert.deepEqual(await themeColors(b),['#101913','#89efb5','#d49ace','#ffa4ac','#f8cf89']);
+    assert.deepEqual(await themeColors(b),['#0d0818','#4af594','#ba89ff','#ff809d','#ffda70']);
     await b.setViewportSize({width:1440,height:1180});
     if (process.env.NOVAIS_CAPTURE_DIR) {
       const dir=process.env.NOVAIS_CAPTURE_DIR;
@@ -284,6 +284,24 @@ async function main() {
     await nav.getByRole('button',{name:'Mais',exact:true}).click();
     await a.getByRole('button',{name:'Investimentos',exact:true}).click();
     await a.getByRole('button',{name:'Abrir plano da reserva'}).click();
+    const single = a.locator('#v2ReserveSingle');
+    assert.match(await single.innerText(),/Valor necessário em um único saque\s+R\$\s150,00/);
+    assert.match(await single.innerText(),/Jan 2027\s+R\$\s150,00/);
+    if (process.env.NOVAIS_CAPTURE_DIR) {
+      await a.evaluate(()=>{ if (S.theme!=='dark') toggleTheme(); hideToast(); });
+      await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-saque-unico-celular.png'),animations:'disabled'});
+    }
+    await a.getByText('Simular desconto de adiantamento salarial',{exact:true}).click();
+    const discount = a.locator('#v2ReserveSalary');
+    await discount.getByLabel('Valor a descontar').fill('300');
+    await discount.getByLabel('Recebimento que terá o desconto').selectOption('reserveIncome');
+    assert.match(await a.locator('#v2ReserveSalaryStatus').innerText(),/300,00 descontados/);
+    assert.match(await single.innerText(),/Total previsto para devolver\s+R\$\s0,00/);
+    assert.equal(await b.evaluate(()=>S.transactions.find(row=>row.id==='reserveIncome').amount),350);
+    await discount.getByRole('button',{name:'Limpar simulação'}).click();
+    assert.match(await single.innerText(),/Total previsto para devolver\s+R\$\s150,00/);
+    await a.getByText('Simular desconto de adiantamento salarial',{exact:true}).click();
+    await a.getByText('Ver saques e devoluções por data',{exact:true}).click();
     const schedule = a.locator('#v2ReserveSteps > .workspace-list');
     assert.match(await schedule.innerText(),/4 Dez 2026.*Saque sugerido\s+R\$\s150,00/s);
     assert.match(await schedule.innerText(),/5 Dez 2026.*Devolução sugerida\s+R\$\s150,00/s);
@@ -291,7 +309,7 @@ async function main() {
     if (process.env.NOVAIS_CAPTURE_DIR) await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-reserva-celular.png'),animations:'disabled'});
 
     const form = a.locator('#v2ReserveForm');
-    await schedule.getByRole('button',{name:'Preencher registro de hoje'}).click();
+    await single.getByRole('button',{name:'Preencher registro do saque único de hoje'}).click();
     await form.locator('select[name=invest]').selectOption('reserve');
     assert.equal(await form.locator('input[name=amount]').inputValue(),'150');
     await form.getByRole('button',{name:'Revisar movimentação'}).click();
@@ -412,7 +430,7 @@ async function main() {
     await a.getByRole('button',{name:'Fluxo de caixa',exact:true}).click();
     await a.locator('#v2CashMonth').fill('2028-02');
     assert.match(await a.locator('#v2CashRows').innerText(),/Salário dia 15/);
-    assert.deepEqual(await themeColors(a),['#f7f4eb','#126448','#794676','#a21f3f','#784c12']);
+    assert.deepEqual(await themeColors(a),['#f7f0ff','#006b3f','#6e2ac2','#a71747','#795000']);
 
     await nav.getByRole('button',{name:'Mais',exact:true}).click();
     await a.getByRole('button',{name:'Plano da reserva',exact:true}).click();

@@ -216,6 +216,57 @@ test('Cartões identifica faturas do Extrato sem criar cartões ou duplicar lan�
   assert.equal(F.ledger(registered,current,through).end,F.ledger(state,current,through).end);
 });
 
+test('saque único cobre o pior saldo de meses seguintes e devolve em parcelas sem novo déficit', () => {
+  const through = '2026-04-30';
+  const state = {initialBalance:1000,investments:[{id:'r',amount:12000,isReserve:true}],
+    v2:{reserveCents:100000,marginCents:10000},transactions:[
+      tx('current-bill','2026-01-10',-3000,{status:'planned'}),
+      tx('next-salary','2026-02-03',1500,{status:'planned'}),
+      tx('next-bill','2026-02-10',-9500,{status:'planned'}),
+      tx('march-salary','2026-03-01',4000,{status:'planned'}),
+      tx('april-salary','2026-04-01',7000,{status:'planned'})
+    ]};
+  const cash = F.ledger(state,today,through);
+  assert.equal(F.reservePlan(state,today,through,cash).steps[0].amount,200000);
+  const plan = F.reservePlan(state,today,through,cash,{single:true});
+  assert.equal(plan.drawDate,'2026-01-10');
+  assert.equal(plan.lowestDate,'2026-02-10');
+  assert.equal(plan.needed,1000000);
+  assert.equal(plan.uncovered,0);
+  assert.deepEqual(plan.steps.map(row=>[row.date,row.type,row.amount]),[
+    ['2026-01-10','withdraw',1000000],['2026-03-01','repay',390000],['2026-04-01','repay',610000]
+  ]);
+  assert.ok([...F.cashAfterReserve(cash,plan.steps).values()].every(balance=>balance>=0));
+  const insufficient = {...state,v2:{...state.v2,reserveCents:850000}};
+  const limited = F.reservePlan(insufficient,today,through,undefined,{single:true});
+  assert.equal(limited.withdrawn,350000);
+  assert.equal(limited.uncovered,650000);
+});
+
+test('saque já realizado no mês continua em aberto e o desconto salarial aumenta a necessidade futura', () => {
+  const date = '2026-01-10', through = '2026-03-31';
+  const state = {initialBalance:0,investments:[{id:'r',amount:1000,isReserve:true}],
+    investMovements:[{id:'draw',investmentId:'r',date,type:'withdraw',amount:200}],
+    transactions:[
+      tx('withdraw',date,200,{investmentMoveId:'draw',confirmed:true}),
+      tx('salary','2026-02-03',500,{status:'planned'}),
+      tx('bill','2026-02-09',-600,{status:'planned'}),
+      tx('income','2026-03-09',200,{status:'planned'})
+    ]};
+  const baseline = F.reservePlan(state,date,through,undefined,{single:true});
+  assert.equal(baseline.needed,0);
+  assert.equal(baseline.steps[0].date,'2026-02-01');
+  const cash = F.ledger(state,date,through,{extra:[
+    tx('discount','2026-02-03',-250,{kind:'payrollDeduction',status:'planned'})
+  ]});
+  const plan = F.reservePlan(state,date,through,cash,{single:true});
+  assert.equal(plan.drawDate,'2026-02-09');
+  assert.equal(plan.needed,15000);
+  assert.equal(plan.steps.find(row=>row.type==='repay').date,'2026-03-09');
+  assert.equal(plan.remaining,15000);
+  assert.equal(F.ledger(state,date,through).current,20000);
+});
+
 test('saldo no cabeçalho fecha cada dia com todas as movimentações da conta', () => {
   const date = '2026-12-02';
   const state = { initialBalance:1000, transactions:[

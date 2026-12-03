@@ -212,67 +212,67 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 
 /* A identidade do Extrato usa a paleta base acima. */
 body[data-page]:not([data-page="Tx"]) {
-  --bg:#101913;
-  --bg2:#17231c;
-  --surface:#1c2a21;
-  --surface2:#26372c;
-  --surface3:#304438;
-  --border:#374c3d;
-  --border2:#617964;
-  --text:#f5f2e8;
-  --text2:#d5ddd0;
-  --text3:#acc1af;
-  --green:#89efb5;
-  --green2:#adf3bd;
-  --green-bg:#254734;
-  --purple:#d49ace;
-  --purple2:#efc5e9;
-  --purple-bg:#433344;
-  --red:#ffa4ac;
-  --red-bg:#4a3031;
-  --yellow:#f8cf89;
-  --yellow-bg:#433927;
-  --orange:#ffb984;
-  --nav-bg:rgba(20,30,24,.96);
-  --home-cash-bg:radial-gradient(ellipse at 96% 0%,#304b37,transparent 65%),linear-gradient(145deg,#172b22,#22382c);
-  --home-month-bg:linear-gradient(160deg,#382f2b,#222c24 80%);
-  --home-outlook-bg:linear-gradient(155deg,#362c39,#1e2c24 80%);
-  --home-glow:0 13px 36px rgba(3,12,6,.27);
-  --home-metric-bg:rgba(16,25,19,.57);
-  --home-action-text:#13251a;
-  --ambient:radial-gradient(ellipse at top right,rgba(83,134,96,.19),transparent 55rem);
+  --bg:#0d0818;
+  --bg2:#171025;
+  --surface:#1d1231;
+  --surface2:#2b1a45;
+  --surface3:#352157;
+  --border:#48306a;
+  --border2:#76509e;
+  --text:#fcf6ff;
+  --text2:#e7d8fa;
+  --text3:#c7b3e6;
+  --green:#4af594;
+  --green2:#8affbd;
+  --green-bg:#143b30;
+  --purple:#ba89ff;
+  --purple2:#d8b5ff;
+  --purple-bg:#372255;
+  --red:#ff809d;
+  --red-bg:#482035;
+  --yellow:#ffda70;
+  --yellow-bg:#43351d;
+  --orange:#ffb873;
+  --nav-bg:rgba(23,16,37,.96);
+  --home-cash-bg:radial-gradient(ellipse at 100% 0%, #4b2677, transparent 66%),linear-gradient(145deg,#211437 36%,#143a30);
+  --home-month-bg:linear-gradient(155deg,#362052,#1d1231 72%);
+  --home-outlook-bg:linear-gradient(150deg,#412264,#1d1231 74%);
+  --home-glow:0 14px 40px rgba(6,2,17,.42),0 0 28px rgba(177,120,255,.08);
+  --home-metric-bg:rgba(14,8,24,.58);
+  --home-action-text:#092019;
+  --ambient:radial-gradient(ellipse at top right,rgba(137,74,228,.22),transparent 53rem);
   background-image:var(--ambient);
 }
 body[data-page][data-theme="light"]:not([data-page="Tx"]) {
-  --bg:#f7f4eb;
-  --bg2:#fffdf7;
-  --surface:#fffdf8;
-  --surface2:#f0f0e6;
-  --surface3:#e7eadd;
-  --border:#d9dfce;
-  --border2:#a5b39a;
-  --text:#202d25;
-  --text2:#34483b;
-  --text3:#53675a;
-  --green:#126448;
-  --green2:#126448;
-  --green-bg:#ddf0e1;
-  --purple:#794676;
-  --purple2:#70456f;
-  --purple-bg:#f2e4ef;
-  --red:#a21f3f;
-  --red-bg:#fbe5e8;
-  --yellow:#784c12;
-  --yellow-bg:#f7ead4;
-  --orange:#8a481d;
-  --nav-bg:rgba(255,253,247,.96);
-  --home-cash-bg:radial-gradient(ellipse at 96% 0%,#daeedb,transparent 65%),linear-gradient(145deg,#f4f9ed,#e8f2e3);
-  --home-month-bg:linear-gradient(160deg,#f8eddc,#fffaf0 72%);
-  --home-outlook-bg:linear-gradient(155deg,#f1e5f0,#fbf8f3 77%);
-  --home-glow:0 12px 32px rgba(50,62,36,.08);
-  --home-metric-bg:rgba(255,253,247,.75);
+  --bg:#f7f0ff;
+  --bg2:#fffaff;
+  --surface:#fff;
+  --surface2:#f1e5ff;
+  --surface3:#e9d9ff;
+  --border:#dcc7f3;
+  --border2:#ac88d4;
+  --text:#211333;
+  --text2:#4c3667;
+  --text3:#624976;
+  --green:#006b3f;
+  --green2:#006b3f;
+  --green-bg:#d4f9e4;
+  --purple:#6e2ac2;
+  --purple2:#6120a9;
+  --purple-bg:#efdcff;
+  --red:#a71747;
+  --red-bg:#ffe4ef;
+  --yellow:#795000;
+  --yellow-bg:#fff0c4;
+  --orange:#91470c;
+  --nav-bg:rgba(255,250,255,.96);
+  --home-cash-bg:radial-gradient(ellipse at 100% 0%,#e9ceff,transparent 68%),linear-gradient(145deg,#f8efff,#d8fae6);
+  --home-month-bg:linear-gradient(155deg,#f1ddff,#fff 70%);
+  --home-outlook-bg:linear-gradient(150deg,#ecd7ff,#fff 72%);
+  --home-glow:0 12px 32px rgba(91,42,139,.13);
+  --home-metric-bg:rgba(255,251,255,.76);
   --home-action-text:#fff;
-  --ambient:radial-gradient(ellipse at top right,rgba(224,235,209,.62),transparent 49rem);
+  --ambient:radial-gradient(ellipse at top right,rgba(224,193,255,.63),transparent 49rem);
 }
 body[data-page]:not([data-page="Tx"]) .home-feature-links button {
   color:var(--text);
@@ -292,4 +292,36 @@ body[data-page]:not([data-page="Tx"]) .invest-summary-card {
   background:var(--home-cash-bg);
   border-color:var(--border2);
   box-shadow:var(--home-glow);
+}
+
+body[data-page]:not([data-page="Tx"]) .home-feature-links [data-id="Buy"],
+body[data-page]:not([data-page="Tx"]) .plan-tabs button[aria-pressed="false"] {
+  color:var(--purple2);
+  background:var(--purple-bg);
+}
+.reserve-single {
+  background:var(--home-cash-bg);
+  border-color:var(--purple);
+  box-shadow:var(--home-glow);
+}
+.reserve-single h2, .reserve-single summary { color:var(--purple2); }
+.reserve-single .workspace-metrics div { background:var(--home-metric-bg); }
+.reserve-single .reserve-single-amount { margin:.7rem 0; color:var(--text); }
+.reserve-single-amount span { display:block; }
+.reserve-single-amount strong {
+  display:block;
+  color:var(--green);
+  font-size:clamp(1.8rem,5.6vw,3.2rem);
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-.03em;
+  overflow-wrap:anywhere;
+}
+.reserve-single details {
+  border-top:1px solid var(--border2);
+  margin-top:.75rem;
+}
+.reserve-single [data-v2-action="reserveToday"] {
+  background:var(--green);
+  color:var(--home-action-text);
+  border-color:var(--green);
 }
