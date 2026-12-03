@@ -488,29 +488,48 @@ window.V2 = (() => {
     const today = cash.today;
     const month = today.slice(0,7);
     const credit = F.cardBuyingPower(S,today,cash.through,cash);
-    const cardDebt = -cash.entries.filter(row=>row.kind==='invoice' && row.date.startsWith(month)).reduce((sum,row)=>sum+row.amountCents,0);
+    const statementBills = F.statementCardBills(S,today);
+    const statementIds = new Set(statementBills.flatMap(bill=>bill.rows.map(row=>row.id)).filter(id=>id!=null));
+    const cardDebt = -cash.entries.filter(row=>row.amountCents<0 && row.date.startsWith(month) &&
+      (F.kind(row)==='invoice' || statementIds.has(row.id))).reduce((sum,row)=>sum+row.amountCents,0);
     const salary = F.monthly(S,month,today).income + cash.entries.filter(row=>row.date.startsWith(month) &&
       row.amountCents>0 && !F.internal(row) && F.kind(row)!=='refund').reduce((sum,row)=>sum+row.amountCents,0);
     const best = credit.max>0 && credit.cards.find(row=>row.max===credit.max);
     const reason = { reconciliation:'Conclua a conciliação do saldo da sua conta para recalcular o teto.',
       deficit:'Há um déficit previsto que o plano da reserva não cobre. O teto para novas compras extras é zero.' }[credit.reason];
-    set('v2CardsSummary','<header class="workspace-heading"><h1>Cartões</h1></header><article class="workspace-card"><h2>Quanto posso gastar no cartão?</h2>' +
-      (credit.max == null ? '<p>Cadastre um cartão seu ou compartilhado para estimar o teto pela sua conta.</p>' :
+    const fromStatement = statementBills.length ?
+      '<article class="workspace-card" aria-labelledby="cardBillsTitle"><h2 id="cardBillsTitle">Faturas encontradas no Extrato</h2>' +
+      list(statementBills.map(({key,name,entry,pending,card})=>
+        '<strong>'+text(card?.name || name)+'</strong><p>'+text(entry.desc)+' · '+text(pending ? 'Em aberto' : 'Realizada')+
+        ' · '+text(dateFmt(entry.date))+' · <strong>'+text(money(-F.cents(entry.amount)))+'</strong></p>' +
+        (card ? '<p>'+text(card.archived ? 'Cartão arquivado' : 'Cartão cadastrado')+'</p>' :
+          button('Completar dados de '+name,'completeCard',key)))) + '</article>' : '';
+    const needsCardData = statementBills.some(bill=>!bill.card);
+    const empty = needsCardData ?
+      'Complete os dados de um cartão encontrado no Extrato para calcular o teto.' :
+      'Cadastre um cartão seu ou compartilhado para estimar o teto pela sua conta.';
+    set('v2CardsSummary','<header class="workspace-heading"><h1>Cartões</h1></header>' + (needsCardData ? fromStatement : '') +
+      '<article class="workspace-card"><h2>Quanto posso gastar no cartão?</h2>' +
+      (credit.max == null ? '<p>'+text(empty)+'</p>' :
         metric([['Teto para uma compra extra hoje em 1×',money(credit.max)]]) +
         (best ? '<p><strong>'+text(best.card.name)+'</strong> · vence em '+text(dateFmt(best.dueDate))+'</p>' : '') +
         '<p>Estimativa para a sua conta nos próximos 12 meses, depois das contas, da verba semanal, das viagens cadastradas e da devolução à reserva.</p>' +
         '<p>Os cartões usam o mesmo caixa. Confira o teto de cada um antes de comprar.</p>' +
         (reason ? '<p class="workspace-danger">'+text(reason)+'</p>' : '') +
         button('Simular uma compra parcelada','planPanel','Buy')) +
-      '</article><article class="workspace-card"><h2>Visão consolidada</h2>' +
+      '</article>' + (needsCardData ? '' : fromStatement) + '<article class="workspace-card"><h2>Visão consolidada</h2>' +
       metric([['Faturas a pagar neste mês',money(cardDebt)],['Renda do mês comprometida',salary > 0 ? percent(cardDebt/salary) : 'Sem renda de referência'],
         ['Limite informado pelos bancos',money(credit.cards.reduce((sum,row)=>sum+F.cents(row.card.limit),0))]]) +
       list(credit.cards.map(({card,installments:parts,dueDate,paid,bank,max}) => {
-        const next = parts.map(row=>row.dueDate).sort()[0];
-        const due = parts.filter(row=>row.dueDate===next).reduce((sum,row)=>sum+row.amountCents,0);
+        const nextTracked = parts.map(row=>row.dueDate).sort()[0];
+        const manual = statementBills.filter(bill=>bill.card===card && bill.pending).map(bill=>bill.entry).sort(F.compare)[0];
+        const nextManual = manual && (!nextTracked || manual.date<=nextTracked) ? manual : null;
+        const due = nextManual ? -F.cents(nextManual.amount) :
+          parts.filter(row=>row.dueDate===nextTracked).reduce((sum,row)=>sum+row.amountCents,0);
         const personal = card.personalLimit == null ? null : F.cents(card.personalLimit);
         return '<strong>'+text(card.name)+'</strong>' + metric([
-          ['Próxima fatura', money(due)],['Vencimento',dateFmt(next)],['Fechamento','Dia '+card.closingDay],
+          [nextManual ? 'Próxima fatura no Extrato' : 'Próxima fatura',money(due)],
+          ['Vencimento',dateFmt(nextManual?.date || nextTracked)],['Fechamento','Dia '+card.closingDay],
           ['Limite do banco disponível (estimado)',money(bank)],['Limite pessoal',personal==null?'A definir':money(personal)],
           ['Teto para compra extra em 1×',max == null ? 'Conta da parceira' : money(max)],
           ['Vencimento de uma compra hoje',paid ? 'Fatura já paga' : dateFmt(dueDate)],
@@ -941,6 +960,10 @@ window.V2 = (() => {
       if (input.trim()) card.personalLimit=F.cents(parsed)/100;
       else delete card.personalLimit;
       await saveState(state,expected);
+    },
+    completeCard:key=>{
+      const bill=F.statementCardBills(S,td()).find(row=>row.key===key);
+      if (bill && !bill.card) openCardModal(null,bill);
     },
     buySave:()=>{
       if (!buy) return;

@@ -60,6 +60,8 @@ Em **Início** e **Cartões**, veja o teto estimado para uma compra extra feita 
 
 O valor em destaque é o maior teto individual. Os cartões usam o mesmo caixa e os valores não se somam. Faturas e parcelas já lançadas entram na projeção de caixa e comprometem o limite conforme o saldo do cartão registrado no app. Para testar o calendário e o valor de cada parcela, use **Simular uma compra parcelada**. O simulador preserva o plano da reserva para as compras pagas pela sua conta e sinaliza parcelas fora do horizonte da previsão.
 
+**Cartões → Faturas encontradas no Extrato** mostra lançamentos categorizados como fatura e gastos com descrições claras como “Banco Exemplo CC”. O app agrupa essas faturas pelo nome, mostra a primeira em aberto ou a última realizada e usa o lançamento existente no fluxo de caixa. Para calcular o teto de um cartão encontrado, abra **Completar dados** e confira o nome preenchido. Informe o limite, o dia de fechamento e o dia de vencimento. Salvar o cartão preserva as faturas e o saldo do Extrato.
+
 ## Entregas por etapa
 
 | Etapa | Entrega, arquivos e validação |

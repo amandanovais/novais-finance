@@ -453,6 +453,37 @@ async function main() {
       await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-reserva-orcamento-celular.png'),animations:'disabled'});
     }
 
+    await b.evaluate(()=>firebase.database().ref(dbPath+'/transactions/manualInvoice').set({
+      id:'manualInvoice',desc:'Banco Exemplo CC',date:'2026-12-22',category:'outros',amount:-187.10,status:'planned'
+    }));
+    await a.waitForFunction(()=>S.transactions.some(row=>row.id==='manualInvoice'));
+    const originalTransactions = await a.evaluate(()=>dataSession.raw.transactions);
+    const originalClosing = await a.evaluate(()=>cashForecast().end);
+    await a.getByRole('navigation',{name:'Navegação principal'}).getByRole('button',{name:'Cartões'}).click();
+    const statementBills = a.getByRole('article',{name:'Faturas encontradas no Extrato'});
+    assert.match(await statementBills.innerText(),/Banco Exemplo CC · Em aberto .*187,10/);
+    if (process.env.NOVAIS_CAPTURE_DIR) {
+      await a.evaluate(()=>hideToast());
+      await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-faturas-extrato-celular.png'),animations:'disabled'});
+    }
+    await statementBills.getByRole('button',{name:'Completar dados de Banco Exemplo'}).click();
+    const cardForm = a.locator('#cardModal.open');
+    assert.equal(await cardForm.getByLabel('Nome do cartão').inputValue(),'Banco Exemplo');
+    assert.equal(await cardForm.getByLabel('Limite (R$)',{exact:true}).inputValue(),'');
+    assert.equal(await cardForm.getByLabel('Dia de fechamento').inputValue(),'');
+    assert.equal(await cardForm.getByLabel('Dia de vencimento').inputValue(),'');
+    await cardForm.getByLabel('Nome do cartão').fill('Meu cartão de teste');
+    await cardForm.getByLabel('Limite (R$)',{exact:true}).fill('800');
+    await cardForm.getByLabel('Dia de fechamento').fill('15');
+    await cardForm.getByLabel('Dia de vencimento').fill('22');
+    await cardForm.getByRole('button',{name:/Salvar cartão/}).click();
+    await b.waitForFunction(()=>S.cards.some(row=>row.name==='Meu cartão de teste'));
+    assert.equal(await statementBills.getByRole('button',{name:/Completar dados/}).count(),0);
+    assert.match(await statementBills.innerText(),/Cartão cadastrado/);
+    assert.match(await credit.innerText(),/Próxima fatura no Extrato\s+R\$\s187,10/);
+    assert.deepEqual(await b.evaluate(()=>dataSession.raw.transactions),originalTransactions);
+    assert.equal(await b.evaluate(()=>cashForecast().end),originalClosing);
+
     const unauth = await fetch('http://127.0.0.1:9000/users/'+uid+'.json?ns=demo-novais-default-rtdb');
     assert.equal(unauth.status,401);
     const other = await emulate({});
@@ -461,7 +492,7 @@ async function main() {
     assert.equal(rejected,true);
     assert.deepEqual(errors,[]);
     assert.deepEqual(external,[]);
-    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato, plano da reserva, recorrências salariais, edição de parcelas, resumo mensal, filtros, verba semanal, viagens, teto de cartão e responsividade verificados.');
+    console.log('Emulador: Auth, leitura privada, sincronização, conciliação, exportação, importação, simulações, Extrato, reserva, salários, verba semanal, viagens, teto de cartão, faturas do Extrato e responsividade verificados.');
   } finally {
     await browser?.close();
     server.close();
