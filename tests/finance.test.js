@@ -43,6 +43,67 @@ test('parcelas atravessam fechamento, ano e fevereiro; fatura paga entra uma vez
   assert.equal(F.invoiceCycle('2026-01-31', 1, 20, 31).dueDate, '2026-02-28');
 });
 
+test('teto de crédito usa o vencimento por cartão e o limite restante, sem somar o mesmo caixa', () => {
+  const state = { initialBalance:100, v2:{marginCents:5000}, cards:[
+    {id:'early',closingDay:2,dueDay:5,limit:2000},
+    {id:'late',closingDay:20,dueDay:5,limit:2000},
+    {id:'personal',closingDay:20,dueDay:5,limit:2000,personalLimit:420},
+    {id:'bank',closingDay:20,dueDay:5,limit:500},
+    {id:'partner',closingDay:20,dueDay:5,limit:2000,owner:'partner'},
+    {id:'archived',closingDay:20,dueDay:5,limit:2000,archived:true}
+  ], transactions:[
+    tx('salary','2026-01-15',1000,{status:'planned'}),
+    tx('bill','2026-02-10',-300,{status:'planned'})
+  ], cardPurchases:[
+    {id:'p',cardId:'late',date:today,amount:200},
+    {id:'q',cardId:'bank',date:today,amount:100}
+  ] };
+  const credit = F.cardBuyingPower(state,today,'2026-12-31');
+  assert.deepEqual(credit.cards.map(({card,dueDate,bank,max})=>[card.id,dueDate,bank,max]),[
+    ['early','2026-01-05',200000,5000],
+    ['late','2026-02-05',180000,45000],
+    ['personal','2026-02-05',200000,42000],
+    ['bank','2026-02-05',40000,40000],
+    ['partner','2026-02-05',200000,null]
+  ]);
+  assert.equal(credit.max,45000);
+});
+
+test('teto de crédito preserva os gastos da semana, da viagem e a devolução à reserva', () => {
+  const state = {initialBalance:500, cards:[{id:'c',closingDay:10,dueDay:20,limit:2000}],
+    investments:[{id:'r',type:'reserva',amount:1000}],
+    investMovements:[{id:'withdrawal',investmentId:'r',date:'2025-12-28',type:'withdraw',amount:250}],
+    transactions:[tx('salary','2026-01-04',2000,{status:'planned'})],v2:{
+      marginCents:5000, weeklyLivingCents:20000,
+      trips:[{id:'trip',date:'2026-01-10',amountCents:100000,days:5,projectBudget:true}]
+    }
+  };
+  const through = '2026-01-31';
+  const plan = F.reservePlan(state,today,through);
+  assert.equal(plan.repaid,25000);
+  assert.equal(F.cardBuyingPower(state,today,through).max,20000);
+  assert.equal(F.cardBuyingPower({...state,investMovements:[]},today,through).max,45000);
+  assert.equal(F.cardBuyingPower({...state,v2:{...state.v2,trips:[]}},today,through).max,120000);
+});
+
+test('teto de crédito respeita vencimento simulado, fatura paga, déficit descoberto e conciliação pendente', () => {
+  const state = {initialBalance:100,cards:[{id:'c',closingDay:5,dueDay:10,limit:2000}],
+    v2:{dueOverrides:{'vf_c_2026-01_me':'2026-01-02'}},
+    transactions:[tx('salary','2026-01-05',500,{status:'planned'})]};
+  const credit = value=>F.cardBuyingPower(value,today,'2026-01-31');
+  assert.equal(credit(state).cards[0].dueDate,'2026-01-02');
+  assert.equal(credit(state).max,10000);
+  const paid = credit({...state,cardInvoicesPaid:[{cardId:'c',invoiceKey:'2026-01'}]});
+  assert.equal(paid.max,0);
+  assert.equal(paid.cards[0].paid,true);
+  const deficit = credit({...state,transactions:[...state.transactions,tx('bill','2026-01-25',-700,{status:'planned'})]});
+  assert.equal(deficit.max,0);
+  assert.equal(deficit.reason,'deficit');
+  const pending = credit({...state,v2:{reconciliations:[{owner:'me',remainingCents:-1}]}});
+  assert.equal(pending.max,0);
+  assert.equal(pending.reason,'reconciliation');
+});
+
 test('transferência e resgate afetam contas, sem inflar as receitas', () => {
   const state = { initialBalance: 100, partner: { initialBalance: 20 }, transactions: [
     tx('out', today, -25, { confirmed: true, kind: 'transfer' }),

@@ -442,8 +442,7 @@
       sum + (row.type === 'withdraw' ? -1 : 1) * cents(row.amount), cents(asset.amount)));
   }
   const isReserveInvestment = asset => asset && (asset.isReserve === true || ['reserva','emergencia'].includes(asset.type));
-  function reservePlan(state, today, through) {
-    const cash = ledger(state,today,through);
+  function reservePlan(state, today, through, cash = ledger(state,today,through)) {
     const assets = state.investments || [];
     const active = assets.filter(asset => isReserveInvestment(asset) && (asset.owner || 'me') === 'me');
     const assetById = new Map(assets.map(asset => [String(asset.id),asset]));
@@ -523,6 +522,54 @@
       uncovered, remaining:debt, history, steps, reconciliationPending,
       tripBudget:-cash.entries.filter(row=>row.isVirtualTravel).reduce((sum,row)=>sum+row.amountCents,0) };
   }
+  function cashAfterReserve(cash, steps) {
+    const dates = Array.from({ length:daysBetween(cash.today,cash.through)+1 }, (_,i) => plusDays(cash.today,i));
+    const closings = closingBalances(cash,dates);
+    let adjustment = 0, next = 0;
+    return new Map(dates.map(date => {
+      while (next<steps.length && steps[next].date<=date) {
+        const { type, amount } = steps[next++];
+        adjustment += type==='repay' ? -amount : amount;
+      }
+      return [date,closings.get(date).balance+adjustment];
+    }));
+  }
+  function cardLimitAvailable(card, openInstallments) {
+    const used = Math.max(0,openInstallments.reduce((sum,row)=>sum+row.amountCents,0));
+    const bank = Math.max(0,cents(card.limit)-used);
+    const personal = card.personalLimit == null ? null : Math.max(0,cents(card.personalLimit)-used);
+    return { bank, personal };
+  }
+  function cardPaymentDate(state,today,card,cycle) {
+    const id = ['vf',card.id,cycle.invoiceKey,'me'].join('_');
+    const override = state.v2?.dueOverrides?.[id];
+    return validDate(override) ? (override<today ? today : override) : cycle.dueDate;
+  }
+  function cardBuyingPower(state, today, through, cash = ledger(state,today,through)) {
+    const active = (state.cards || []).filter(card=>!card.archived);
+    if (!active.length) return { max:null, cards:[], reason:null };
+
+    const plan = reservePlan(state,today,through,cash);
+    const reason = plan.reconciliationPending ? 'reconciliation' : plan.uncovered ? 'deficit' : null;
+    const minimumAhead = cashAfterReserve(cash,plan.steps);
+    let lowest = Infinity;
+    for (const date of [...minimumAhead.keys()].reverse()) {
+      lowest = Math.min(lowest,minimumAhead.get(date));
+      minimumAhead.set(date,lowest);
+    }
+    const cards = active.map(card=>{
+      const installments = cardInstallments(state,card,true);
+      const { bank, personal } = cardLimitAvailable(card,installments);
+      const cycle = invoiceCycle(today,1,Number(card.closingDay)||1,Number(card.dueDay)||1);
+      const paid = (state.cardInvoicesPaid || []).some(row=>String(row.cardId)===String(card.id) && row.invoiceKey===cycle.invoiceKey);
+      const dueDate = cardPaymentDate(state,today,card,cycle);
+      const available = reason || paid ? 0 : Math.max(0,(minimumAhead.get(dueDate) ?? 0)-cash.margin);
+      const max = card.owner==='partner' ? null : Math.min(bank,personal ?? bank,available);
+      return { card, installments, dueDate, paid, bank, max };
+    });
+    const amounts = cards.map(row=>row.max).filter(amount=>amount!=null);
+    return { max:amounts.length ? Math.max(...amounts) : null, cards, reason };
+  }
   function wealthHistory(state, today, scope = 'me', count = 6) {
     return Array.from({length:count},(_,i) => {
       const end = i === count - 1 ? today : monthEnd(plusMonths(today,i-count+1));
@@ -551,5 +598,6 @@
   }
   return { cents, brl, validDate, monthlyDate, monthlyPlannedRows, installmentPlannedRows, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
     cardInstallments, invoiceEntries, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
-    cashWindow, closingBalances, statementMonth, tripBudgetProvisions, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan, wealthHistory, months };
+    cashWindow, closingBalances, statementMonth, tripBudgetProvisions, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan,
+    cashAfterReserve, cardLimitAvailable, cardPaymentDate, cardBuyingPower, wealthHistory, months };
 });

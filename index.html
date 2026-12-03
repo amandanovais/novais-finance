@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261202-despesas-previstas"></script>
-<script src="./js/storage.js?v=20261202-despesas-previstas"></script>
-<script src="./js/operations.js?v=20261202-despesas-previstas"></script>
-<script src="./js/statements.js?v=20261202-despesas-previstas"></script>
+<script src="./js/finance.js?v=20261202-teto-cartao"></script>
+<script src="./js/storage.js?v=20261202-teto-cartao"></script>
+<script src="./js/operations.js?v=20261202-teto-cartao"></script>
+<script src="./js/statements.js?v=20261202-teto-cartao"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -662,7 +662,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261202-despesas-previstas">
+<link rel="stylesheet" href="./v2.css?v=20261202-teto-cartao">
 </head>
 <body data-theme="dark" data-page="Home">
 
@@ -3938,7 +3938,7 @@ function renderCardList() {
           ${S.partner.enabled?`<div class="card-visual-owner">${htmlText(ownerL.emoji)} ${htmlText(ownerN)}</div>`:''}
         </div>
         <div class="card-visual-body">
-          <div class="card-visual-limit">Disponível</div>
+          <div class="card-visual-limit">Limite bancário disponível</div>
           <div class="card-visual-amount">${fmt(avail)}</div>
           <div class="card-visual-bar"><div class="card-visual-bar-fill" style="width:${pct}%"></div></div>
           <div class="card-visual-meta"><span>Usado: ${fmt(used)}</span><span>Limite: ${fmt(card.limit)}</span></div>
@@ -4054,7 +4054,7 @@ function renderCardDetail() {
         </div>
       </div>
       <div class="card-visual-body">
-        <div class="card-visual-limit">Disponível</div>
+        <div class="card-visual-limit">Limite bancário disponível</div>
         <div class="card-visual-amount">${fmt(avail)}</div>
         <div class="card-visual-bar"><div class="card-visual-bar-fill" style="width:${pct}%"></div></div>
         <div class="card-visual-meta"><span>Usado: ${fmt(used)}</span><span>Limite: ${fmt(card.limit)}</span></div>
@@ -5366,6 +5366,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261202-despesas-previstas"></script>
+<script src="./js/workspace.js?v=20261202-teto-cartao"></script>
 </body>
 </html>

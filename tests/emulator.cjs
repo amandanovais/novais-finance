@@ -78,6 +78,17 @@ async function main() {
     await b.waitForFunction(()=>dataSession?.ready === true);
 
     assert.equal(await a.getByRole('navigation',{name:'Navegação principal'}).getByRole('button').count(),5);
+    assert.match(await a.locator('#v2Dashboard').innerText(),/Teto para uma compra extra no cartão em 1×\s+R\$\s4\.022,63/);
+    await a.getByRole('button',{name:'Ver por cartão',exact:true}).click();
+    const credit = a.locator('#v2CardsSummary');
+    assert.match(await credit.innerText(),/Teto para uma compra extra hoje em 1×\s+R\$\s4\.022,63/);
+    assert.match(await credit.innerText(),/Cartão fictício · vence em/);
+    assert.match(await credit.innerText(),/Limite do banco disponível \(estimado\)\s+R\$\s5\.000,00/);
+    assert.match(await credit.innerText(),/Vencimento de uma compra hoje\s+\S+/);
+    if (process.env.NOVAIS_CAPTURE_DIR) await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-teto-cartao-celular.png'),animations:'disabled'});
+    await a.getByRole('button',{name:'Simular uma compra parcelada',exact:true}).click();
+    await a.locator('#v2BuyForm').getByRole('button',{name:'Simular compra',exact:true}).waitFor();
+    await a.getByRole('navigation',{name:'Navegação principal'}).getByRole('button',{name:'Início',exact:true}).click();
     await a.getByRole('button',{name:'Atualizar meu saldo',exact:true}).first().click();
     await a.locator('#v2Reconcile input[name=target]').fill('3500');
     await a.locator('#v2ReconcileItem input[name=desc]').fill("Pets d'abril");
@@ -165,6 +176,7 @@ async function main() {
     await a.locator('#v2BuyForm input[name=count]').fill('3');
     await a.getByRole('button',{name:'Simular compra'}).click();
     await a.getByRole('button',{name:'Revisar e registrar compra'}).waitFor();
+    assert.match(await a.locator('#v2BuyResult').innerText(),/Menor saldo com a compra e o plano da reserva/);
     assert.equal(await a.evaluate(()=>S.cardPurchases.length),0);
     await a.getByRole('button',{name:'Ocultar valores'}).click();
     assert.equal(await a.getByRole('button',{name:'Mostrar valores'}).getAttribute('aria-pressed'),'true');
@@ -449,7 +461,7 @@ async function main() {
     assert.equal(rejected,true);
     assert.deepEqual(errors,[]);
     assert.deepEqual(external,[]);
-    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato, plano da reserva, recorrências salariais, edição de parcelas, resumo mensal, filtros, verba semanal, viagens e responsividade verificados.');
+    console.log('Emulador: Auth, leitura privada, dois dispositivos, conciliação, exportação, conflito, idempotência, desfazer, simulação, recortes de caixa, saldo diário do extrato, plano da reserva, recorrências salariais, edição de parcelas, resumo mensal, filtros, verba semanal, viagens, teto de cartão e responsividade verificados.');
   } finally {
     await browser?.close();
     server.close();
