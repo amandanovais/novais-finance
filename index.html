@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261203-verba-na-compra"></script>
-<script src="./js/storage.js?v=20261203-verba-na-compra"></script>
-<script src="./js/operations.js?v=20261203-verba-na-compra"></script>
-<script src="./js/statements.js?v=20261203-verba-na-compra"></script>
+<script src="./js/finance.js?v=20261203-cenarios-da-verba"></script>
+<script src="./js/storage.js?v=20261203-cenarios-da-verba"></script>
+<script src="./js/operations.js?v=20261203-cenarios-da-verba"></script>
+<script src="./js/statements.js?v=20261203-cenarios-da-verba"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -662,7 +662,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261203-verba-na-compra">
+<link rel="stylesheet" href="./v2.css?v=20261203-cenarios-da-verba">
 </head>
 <body data-theme="dark" data-page="Home">
 
@@ -789,6 +789,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     </div>
   </div>
   <dl class="month-summary-bar" id="monthSummaryBar" aria-label="Resumo mensal de caixa da sua conta"></dl>
+  <p class="tx-weekly-note" id="txWeeklyNote" hidden>Os dois saldos incluem as contas já lançadas. A diferença é a parte da verba semanal ainda sem gasto registrado até a data.</p>
   <div class="view-toggle">
     <button class="view-toggle-btn active" id="vtList" onclick="setTxMode('list')">📋 Lista</button>
     <button class="view-toggle-btn" id="vtCal" onclick="setTxMode('calendar')">📅 Calendário</button>
@@ -3732,6 +3733,7 @@ function renderTxPage(){
 
 function renderMonthSummaryBar(forecast,month){
   const summary = F.statementMonth(forecast,month);
+  const scenarios = statementScenarios(summary.closing,summary.closingWithoutLiving);
   const future = month > forecast.today.slice(0,7);
   const mixed = !future && summary.projected;
   const totals = [
@@ -3745,14 +3747,24 @@ function renderMonthSummaryBar(forecast,month){
       <dd style="color:${color}">${fmt((summary.actual[key]+summary.planned[key])/100)}</dd>
       ${mixed ? `<small>${fmt(summary.planned[key]/100)} em previsão</small>` : ''}
     </div>`).join('') + `
-    <div class="month-sum-chip month-sum-balance">
+    <div class="month-sum-chip month-sum-balance${scenarios?' has-weekly-scenarios':''}">
       <dt>${summary.projected ? 'Saldo previsto no fim do mês' : 'Saldo no fim do mês'}
         <small>${count} ${count === 1 ? 'movimentação' : 'movimentações'} na sua conta</small>
       </dt>
-      <dd style="color:${summary.closing<0 ? 'var(--red)' : 'var(--text)'}">${fmt(summary.closing/100)}</dd>
+      <dd style="color:${summary.closing<0 ? 'var(--red)' : 'var(--text)'}">${scenarios || fmt(summary.closing/100)}</dd>
     </div>`;
+  document.getElementById('txWeeklyNote').hidden=!scenarios;
   const btn=document.getElementById('todayJumpBtn');
   if (btn) btn.style.display=month===forecast.today.slice(0,7)?'flex':'none';
+}
+
+function statementScenarios(balance,withoutLiving) {
+  if (balance===withoutLiving) return '';
+  return '<dl class="tx-balance-scenarios">'+[
+    ['Se usar a verba',balance,'weekly-scenario-use'],
+    ['Se segurar a verba',withoutLiving,'weekly-scenario-hold']
+  ].map(([label,value,style])=>'<div class="'+style+'"><dt>'+label+'</dt><dd'+
+    (value<0?' class="weekly-scenario-negative"':'')+'>'+fmt(value/100)+'</dd></div>').join('')+'</dl>';
 }
 
 function jumpToToday(){
@@ -3771,7 +3783,7 @@ function setTxMode(mode) {
 
 function renderFilterChips(forecast,month) {
   const used=new Set([...S.transactions,...forecast.projectedRows]
-    .filter(row=>row.date?.startsWith(month)).map(row=>row.category||'outros'));
+    .filter(row=>!row.isVirtualLiving && row.date?.startsWith(month)).map(row=>row.category||'outros'));
   if (S.catFilter) used.add(S.catFilter);
   const chips=[...used].map(id=>{
     const c=getCat(id);
@@ -3814,12 +3826,12 @@ function renderTxList(forecast = cashForecast(F.monthEnd(pfx(S.currentYear,S.cur
   for (const row of forecast.projectedRows) rows.set(String(row.id),row);
   let txs = [...rows.values()].filter(row=>row.date.startsWith(p));
 
-  if (S.txView==='expenses') txs=txs.filter(t=>t.amount<0);
+  if (S.txView==='expenses') txs=txs.filter(t=>t.amount<0&&!t.isVirtualLiving);
   if (S.txView==='income')   txs=txs.filter(t=>t.amount>0);
   if (S.txView==='fixed')    txs=txs.filter(t=>t.recurrence==='monthly'||t.recurrence==='installment'||t.isVirtualAcordo);
   if (S.txView==='future')   txs=txs.filter(t=>!F.realized(t,today));
   if (S.txView==='shared')   txs=txs.filter(t=>t.owner==='shared'||t.owner==='partner');
-  if (S.catFilter)           txs=txs.filter(t=>(t.category||'outros')===S.catFilter);
+  if (S.catFilter)           txs=txs.filter(t=>!t.isVirtualLiving && (t.category||'outros')===S.catFilter);
   if (search)                txs=txs.filter(t=>String(t.desc||'').toLowerCase().includes(search)||String(t.notes||'').toLowerCase().includes(search));
 
   const list = document.getElementById('txList');
@@ -3839,21 +3851,27 @@ function renderTxList(forecast = cashForecast(F.monthEnd(pfx(S.currentYear,S.cur
 
   list.innerHTML=Object.entries(days).map(([d,items])=>{
     const day = closing.get(d);
+    const scenarios = statementScenarios(day.balance,day.withoutLiving);
     const isToday = d === today;
 
     return `<div class="day-group${isToday?' day-group-today':''}" data-date="${d}">
-      <div class="day-header">
+      <div class="day-header${scenarios?' has-weekly-scenarios':''}">
         <div class="day-label${isToday?' day-label-today':''}">${dateLabel(d)}${isToday?'<span class="today-badge">HOJE</span>':''}</div>
         <div class="day-totals">
           <div class="day-balance-label">${day.projected ? 'Saldo previsto no fim do dia' : 'Saldo no fim do dia'}</div>
-          <div class="day-total" style="color:${day.balance < 0 ? 'var(--red)' : 'var(--text)'}">${fmt(day.balance / 100)}</div>
+          ${scenarios || `<div class="day-total" style="color:${day.balance < 0 ? 'var(--red)' : 'var(--text)'}">${fmt(day.balance / 100)}</div>`}
         </div>
       </div>
       ${items.map(t=>{
+        if (t.isVirtualLiving) return `<div class="tx-weekly-provision">
+          <div><strong>Verba semanal prevista</strong><p>Gasto possível da semana</p></div>
+          <strong>Até ${fmt(-t.amount)}</strong>
+          <button type="button" data-v2-action="weeklyConfig">Editar verba</button>
+        </div>`;
         const c            = getCat(t.category);
         const isIn         = t.amount>0;
         const isFut        = t.date>today;
-        const showAwt      = !isFut && !F.realized(t,today) && !t.isVirtual && !t.isVirtualAcordo && !t.isVirtualTravel && !t.isVirtualLiving && !t.estimated;
+        const showAwt      = !isFut && !F.realized(t,today) && !t.isVirtual && !t.isVirtualAcordo && !t.isVirtualTravel && !t.estimated;
         const bg           = c.bg||hexToBg(c.color);
         const owner        = t.owner||'me';
         const {me}         = getSplit(t);
@@ -3875,8 +3893,7 @@ function renderTxList(forecast = cashForecast(F.monthEnd(pfx(S.currentYear,S.cur
 
         // ── Badge secundário: no máximo 1 (o resto fica no detalhe)
         let extra='';
-        if (t.isVirtualLiving)                  extra='<span class="tx-status-tag">Verba semanal</span>';
-        else if (t.isVirtualTravel)             extra='<span class="tx-status-tag">Viagem prevista</span>';
+        if (t.isVirtualTravel)                  extra='<span class="tx-status-tag">Viagem prevista</span>';
         else if (t.estimated)                    extra='<span class="tx-status-tag">Estimado</span>';
         else if (isVirt&&!isCoverage)                 extra=`<span class="tx-status-tag">Fatura</span>`;
         else if (isCoverage)                     extra=`<span class="tx-status-tag">Cobertura</span>`;
@@ -3889,9 +3906,7 @@ function renderTxList(forecast = cashForecast(F.monthEnd(pfx(S.currentYear,S.cur
 
         // ── Botão de ação ──────────────────────────────────────
         let actionBtn;
-        if (t.isVirtualLiving) {
-          actionBtn=`<button class="tx-edit-btn" aria-label="Ver verba semanal" onclick="goPage('Reserve')">›</button>`;
-        } else if (t.isVirtualTravel) {
+        if (t.isVirtualTravel) {
           actionBtn=`<button class="tx-edit-btn" aria-label="Ver viagens" onclick="V2.panel('Protect');goPage('Plan')">›</button>`;
         } else if (t.estimated) {
           actionBtn='';
@@ -3905,7 +3920,7 @@ function renderTxList(forecast = cashForecast(F.monthEnd(pfx(S.currentYear,S.cur
           actionBtn=`<div class="tx-edit-btn tx-edit-hover" onclick="event.stopPropagation();openEditModal('${t.id}')">✏️</div>`;
         }
 
-        return `<div class="${cls}" onclick="${isVirt||isVirtAcordo||t.isVirtualTravel||t.isVirtualLiving||t.estimated?'':`openDetail('${t.id}')`}" style="cursor:${isVirt||isVirtAcordo||t.isVirtualTravel||t.isVirtualLiving||t.estimated?'default':'pointer'}">
+        return `<div class="${cls}" onclick="${isVirt||isVirtAcordo||t.isVirtualTravel||t.estimated?'':`openDetail('${t.id}')`}" style="cursor:${isVirt||isVirtAcordo||t.isVirtualTravel||t.estimated?'default':'pointer'}">
           <div class="tx-cat-dot" style="background:${htmlText(bg)}">${htmlText(c.emoji)}</div>
           <div class="tx-mid">
             <div class="tx-desc">${htmlText(t.desc)}</div>
@@ -5303,10 +5318,11 @@ function renderCal(ledger = cashForecast(F.monthEnd(pfx(S.currentYear,S.currentM
   const last =new Date(y,m+1,0).getDate();
   const today=ledger.today;
   const calendarEntries=[...ledger.actual,...ledger.entries];
+  const livingDates=new Set(ledger.entries.filter(row=>row.isVirtualLiving).map(row=>row.date));
   const dayNets={};
   for (let d=1;d<=last;d++) {
     const ds=`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-    dayNets[ds]=calendarEntries.filter(t=>t.date===ds).reduce((sum,row)=>sum+F.unit(row,'me'),0)/100;
+    dayNets[ds]=calendarEntries.filter(t=>t.date===ds&&!t.isVirtualLiving).reduce((sum,row)=>sum+F.unit(row,'me'),0)/100;
   }
   const maxAbs=Math.max(1,...Object.values(dayNets).map(Math.abs));
 
@@ -5320,6 +5336,7 @@ function renderCal(ledger = cashForecast(F.monthEnd(pfx(S.currentYear,S.currentM
     const isFut=ds>today;
     let cls='cal-day';
     if (ds===today)   cls+=' today';
+    if (livingDates.has(ds)) cls+=' cal-day-with-verba';
     if (net!==0){
       const lvl=Math.max(1,Math.min(4,Math.ceil(intensity*4)));
       cls+=(net>0?' p':' n')+lvl;
@@ -5328,7 +5345,7 @@ function renderCal(ledger = cashForecast(F.monthEnd(pfx(S.currentYear,S.currentM
     if (calSel===ds)  cls+=' selected';
     const absK=fmt(net);
     html+=`<div class="${cls}" onclick="selCalDay('${ds}')">
-      ${d}${net!==0?`<div class="cal-day-amount">${absK}</div>`:''}
+      ${d}${net!==0?`<div class="cal-day-amount">${absK}</div>`:''}${livingDates.has(ds)?'<small class="cal-verba-mark">Verba</small>':''}
     </div>`;
   }
   document.getElementById('calGrid').innerHTML=html;
@@ -5336,8 +5353,13 @@ function renderCal(ledger = cashForecast(F.monthEnd(pfx(S.currentYear,S.currentM
   const detBox=document.getElementById('calDayDetail');
   if (calSel) {
     const dayItems=calendarEntries.filter(t=>t.date===calSel && F.unit(t,'me'));
-    if (dayItems.length>0) {
+    const closing=F.closingBalances(ledger,[calSel]).get(calSel);
+    const scenarios=statementScenarios(closing.balance,closing.withoutLiving);
+    if (dayItems.length>0 || scenarios) {
       const txRows=dayItems.map(t=>{
+        if (t.isVirtualLiving) return `<div class="cal-day-detail-tx cal-verba-detail">
+          <span>Verba semanal prevista</span><strong>Até ${fmt(-t.amount)}</strong>
+        </div>`;
         const c=getCat(t.category);
         const {me}=getSplit(t);
         return `<div class="cal-day-detail-tx">
@@ -5347,11 +5369,12 @@ function renderCal(ledger = cashForecast(F.monthEnd(pfx(S.currentYear,S.currentM
       }).join('');
       detBox.innerHTML=`<div class="cal-day-detail">
         <div style="font-size:12px;font-weight:700;color:var(--text3);margin-bottom:8px">${dateLabel(calSel)}</div>
-        ${txRows}
-        <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:12px">
-          <span style="color:var(--text3)">Variação no dia</span>
+        ${txRows || '<p>Sem lançamentos nesta data.</p>'}
+        ${dayItems.some(row=>!row.isVirtualLiving) ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:12px">
+          <span style="color:var(--text3)">Variação dos lançamentos no dia</span>
           <span style="font-variant-numeric:tabular-nums;letter-spacing:-.01em;font-weight:700;color:${(dayNets[calSel]||0)>=0?'var(--green)':'var(--red)'}">${(dayNets[calSel]||0)>=0?'+':''}${fmt(dayNets[calSel]||0)}</span>
-        </div>
+        </div>` : ''}
+        ${scenarios ? '<div class="cal-scenarios"><strong>Saldo previsto no fim do dia</strong>'+scenarios+'</div>' : ''}
       </div>`;
     } else {
       detBox.innerHTML=`<div class="cal-day-detail" style="text-align:center;color:var(--text3);font-size:13px">${dateLabel(calSel)} — sem transações</div>`;
@@ -5408,6 +5431,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261203-verba-na-compra"></script>
+<script src="./js/workspace.js?v=20261203-cenarios-da-verba"></script>
 </body>
 </html>

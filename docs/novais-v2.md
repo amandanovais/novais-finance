@@ -36,6 +36,8 @@ As projeções incluem entradas previstas e estimadas, despesas cadastradas, fat
 
 O topo usa o mesmo fluxo de caixa que o saldo no fim de cada dia. Meses futuros mostram entradas e saídas previstas, incluindo salários e compromissos agendados. No mês atual, o resumo inclui os lançamentos realizados e informa a parte prevista. Meses encerrados mostram os movimentos realizados. O saldo de fechamento incorpora o que vinha do mês anterior. Filtros de lista e busca deixam esse balanço intacto.
 
+No Extrato, a **Verba semanal prevista** aparece em uma linha roxa de gasto possível e fica fora do total de saídas e da contagem de movimentações. Quando houver diferença, o mês, a lista diária e o calendário mostram os saldos **Se usar a verba** e **Se segurar a verba**. O segundo cenário retira só a parte da verba ainda sem gasto registrado até aquela data. As despesas reais, as compras já previstas e as contas continuam consideradas em ambos os saldos. O plano da reserva continua usando o cenário que inclui o gasto da verba.
+
 ### Recebimentos mensais
 
 No Extrato, salve uma entrada como **Mensal** para gerar os recebimentos previstos. O dia 15 é mantido e o dia 31 vai para o último dia nos meses mais curtos. A antecipação para sexta-feira em fim de semana é opcional. Para completar um grupo existente, edite a entrada e marque **Gerar as próximas ocorrências que faltam**. Ocorrências existentes e exclusões ainda registradas na lixeira são preservadas.

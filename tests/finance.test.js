@@ -302,12 +302,38 @@ test('saldo no cabeçalho fecha cada dia com todas as movimentações da conta',
   ] };
   const forecast = F.ledger(state,date,'2026-12-31');
   const days = F.closingBalances(forecast,['2026-12-31','2026-12-01','2026-12-02','2026-12-29']);
-  assert.deepEqual(days.get('2026-12-01'),{balance:120750,projected:false});
-  assert.deepEqual(days.get('2026-12-02'),{balance:118250,projected:true});
-  assert.deepEqual(days.get('2026-12-29'),{balance:27250,projected:true});
-  assert.deepEqual(days.get('2026-12-31'),{balance:205500,projected:true});
+  assert.deepEqual(days.get('2026-12-01'),{balance:120750,withoutLiving:120750,projected:false});
+  assert.deepEqual(days.get('2026-12-02'),{balance:118250,withoutLiving:118250,projected:true});
+  assert.deepEqual(days.get('2026-12-29'),{balance:27250,withoutLiving:27250,projected:true});
+  assert.deepEqual(days.get('2026-12-31'),{balance:205500,withoutLiving:205500,projected:true});
   // Um filtro pode ocultar datas e linhas. O cálculo continua usando o fluxo inteiro.
   assert.deepEqual(F.closingBalances(forecast,['2026-12-31']).get('2026-12-31'),days.get('2026-12-31'));
+});
+
+test('cenários do Extrato comparam saldo sem gastar a verba sem excluir contas registradas', () => {
+  const now='2026-12-02', end='2026-12-31';
+  const state={initialBalance:1000,v2:{weeklyLivingCents:20000},transactions:[
+    tx('market','2026-12-01',-60,{category:'alimentacao',confirmed:true}),
+    tx('bus','2026-12-03',-40,{category:'transporte',status:'planned'}),
+    tx('rent','2026-12-04',-300,{category:'casa',status:'planned'})
+  ]};
+  const forecast=F.ledger(state,now,end);
+  const dates=['2026-12-01',now,'2026-12-04','2026-12-07'];
+  const days=F.closingBalances(forecast,dates);
+  assert.deepEqual([...days.values()].map(row=>[row.balance,row.withoutLiving]),[
+    [94000,94000],[84000,94000],[50000,60000],[30000,60000]
+  ]);
+  const month=F.statementMonth(forecast,'2026-12');
+  assert.deepEqual(month.planned,{incoming:0,outgoing:34000,count:2});
+  assert.equal(month.actual.count,1);
+  assert.equal(month.closing,-30000);
+  assert.equal(month.closingWithoutLiving,60000);
+  assert.equal(forecast.current,94000);
+
+  const purchased={...state,transactions:[...state.transactions,tx('new',now,-50,{category:'lazer',confirmed:true})]};
+  const posted=F.ledger(purchased,now,end);
+  assert.equal(posted.current,89000);
+  assert.deepEqual(F.closingBalances(posted,[now]).get(now),{balance:84000,withoutLiving:89000,projected:true});
 });
 
 test('reserva cobre o negativo e sugere devoluções parciais sem provocar novo déficit',()=>{

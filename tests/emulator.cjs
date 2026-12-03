@@ -541,6 +541,45 @@ async function main() {
     assert.match(await cardWeek.innerText(),/O total da compra entra na verba da semana/);
     await purchase.locator('.modal-close').click();
 
+    await b.evaluate(()=>firebase.database().ref(dbPath).update({
+      initialBalance:1000, cardPurchases:null, v2:{version:1,weeklyLivingCents:20000}, transactions:{
+        food:{id:'food',desc:'Mercado de exemplo',date:'2026-12-05',amount:-80,category:'alimentacao',status:'realized'},
+        transit:{id:'transit',desc:'Transporte futuro',date:'2026-12-06',amount:-20,category:'transporte',status:'planned'},
+        bill:{id:'bill',desc:'Conta de exemplo',date:'2026-12-08',amount:-200,category:'outros',status:'planned'},
+        income:{id:'income',desc:'Recebimento futuro',date:'2026-12-12',amount:500,category:'salario',status:'planned'}
+      }
+    }));
+    await a.waitForFunction(()=>S.transactions.some(row=>row.id==='food'));
+    await a.evaluate(()=>{ S.currentYear=2026; S.currentMonth=11; hideToast(); });
+    await nav.getByRole('button',{name:'Extrato',exact:true}).click();
+    await a.getByRole('button',{name:/Lista/}).click();
+    assert.match(await summary.innerText(),/Saídas no mês\s+R\$\s300,00/);
+    assert.match(await summary.innerText(),/4 movimentações na sua conta/);
+    assert.match(await summary.innerText(),/Se usar a verba\s+R\$\s300,00/);
+    assert.match(await summary.innerText(),/Se segurar a verba\s+R\$\s1\.200,00/);
+    const todayGroup = a.locator('#txList [data-date="2026-12-05"]');
+    assert.match(await todayGroup.locator('.day-totals').innerText(),/Se usar a verba\s+R\$\s820,00/);
+    assert.match(await todayGroup.locator('.day-totals').innerText(),/Se segurar a verba\s+R\$\s920,00/);
+    assert.match(await todayGroup.locator('.tx-weekly-provision').innerText(),/Verba semanal prevista.*Até R\$\s100,00/s);
+    assert.equal(await todayGroup.locator('.tx-card').count(),1);
+    if (process.env.NOVAIS_CAPTURE_DIR) {
+      await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-extrato-dois-saldos-celular.png'),animations:'disabled'});
+    }
+    await a.locator('#pageTx .tab-pill').filter({hasText:/^Gastos$/}).click();
+    assert.equal(await a.locator('#txList .tx-weekly-provision').count(),0);
+    assert.match(await summary.innerText(),/Se segurar a verba\s+R\$\s1\.200,00/);
+    await a.locator('#pageTx .tab-pill').filter({hasText:/^Todos$/}).click();
+    await a.getByRole('button',{name:/Calendário/}).click();
+    const calVerba = a.locator('#calGrid [onclick*="2026-12-07"]');
+    assert.match(await calVerba.innerText(),/Verba/);
+    assert.equal(await calVerba.locator('.cal-day-amount').count(),0);
+    await calVerba.click();
+    const calVerbaDetail = a.locator('#calDayDetail');
+    assert.match(await calVerbaDetail.innerText(),/Se usar a verba\s+R\$\s600,00/);
+    assert.match(await calVerbaDetail.innerText(),/Se segurar a verba\s+R\$\s900,00/);
+    assert.deepEqual(await b.evaluate(()=>Object.keys(dataSession.raw.transactions).sort()),['bill','food','income','transit']);
+    assert.equal(await a.evaluate(()=>curBal()),920);
+
     const unauth = await fetch('http://127.0.0.1:9000/users/'+uid+'.json?ns=demo-novais-default-rtdb');
     assert.equal(unauth.status,401);
     const other = await emulate({});

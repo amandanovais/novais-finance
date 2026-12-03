@@ -260,7 +260,8 @@ window.V2 = (() => {
     const options = { moves: move ? { [move.id]: move.date } : {} };
     const far = cashForecast(horizon(),scope,options);
     const selected = end>far.through ? cashForecast(end,scope,options) : far;
-    const { rows:monthRows, opening } = F.statementMonth(selected,chosen);
+    const { rows:monthRows, opening, closing, closingWithoutLiving } = F.statementMonth(selected,chosen);
+    const compareLiving = closing!==closingWithoutLiving;
     let running = opening;
     const daily = [];
     for (let date = start; date <= end; date = F.plusDays(date,1)) {
@@ -273,19 +274,22 @@ window.V2 = (() => {
     const responsible = far.firstDeficit ? far.entries.filter(row => row.amountCents < 0 &&
       (row.date === far.firstDeficit.date || row.balance < 0)).slice(0,5) : [];
     set('v2CashSummary', metric([
-      ['Saldo inicial do mês',money(opening)], ['Saldo no fim do mês',money(running)],
+      ['Saldo inicial do mês',money(opening)],
+      ...(compareLiving ? [['Saldo no fim do mês se usar a verba',money(closing)],
+        ['Saldo no fim do mês se segurar a verba',money(closingWithoutLiving)]] : [['Saldo no fim do mês',money(closing)]]),
       ['Primeiro déficit em 12 meses',dateFmt(far.firstDeficit?.date)], ['Falta no pior ponto em 12 meses',money(far.needed)],
       ['Data do menor saldo em 12 meses',dateFmt(far.lowestDate)],
       ['Recuperação prevista em 12 meses',far.firstDeficit ? dateFmt(far.recovery?.date) : 'Sem déficit']
     ]) + (responsible.length ? '<p>Contas ligadas ao déficit: ' + text(responsible.map(row => row.desc).join(', ')) + '.</p>' : '') +
       (move ? '<p>Simulação: ' + text(move.label) + ' → ' + text(dateFmt(move.date)) + '.</p>' : ''));
-    set('v2Daily', table(['Data','Entradas','Saídas','Saldo ao fechar'], daily.map(row =>
+    set('v2Daily', table(['Data','Entradas',compareLiving?'Saídas com a verba':'Saídas','Saldo ao fechar'], daily.map(row =>
       [dateFmt(row.date),money(row.incoming),money(-row.outflow),money(row.running)]),'Saldos reais e previstos por dia'));
     set('v2CashRows', table(['Data','Movimentação','Situação','Valor','Saldo após'], monthRows.map(row => [
-      dateFmt(row.date), row.desc, F.realized(row,today) ? 'Realizado' : row.estimated ? 'Estimado' : 'Previsto',
+      dateFmt(row.date), row.desc, row.isVirtualLiving ? 'Verba opcional' :
+        F.realized(row,today) ? 'Realizado' : row.estimated ? 'Estimado' : 'Previsto',
       money(row.amountCents), money(row.balance)
     ]), 'Movimentações de ' + chosen));
-    choices(byId('v2MoveEntry'), [['','Selecione uma conta'], ...far.entries.filter(row => row.amountCents < 0)
+    choices(byId('v2MoveEntry'), [['','Selecione uma conta'], ...far.entries.filter(row => row.amountCents < 0 && !row.isVirtualLiving)
       .map(row => [String(row.id), row.desc + ' · ' + row.originalDate])]);
     byId('v2ApplyMove').hidden = !move;
     if (!pending) draw(daily);
