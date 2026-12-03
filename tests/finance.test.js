@@ -267,6 +267,27 @@ test('saque já realizado no mês continua em aberto e o desconto salarial aumen
   assert.equal(F.ledger(state,date,through).current,20000);
 });
 
+test('verba mostra gastos e previstos da semana, testa nova compra e não conta a fatura novamente', () => {
+  const date = '2026-12-03';
+  const state = {initialBalance:1000,v2:{weeklyLivingCents:20000},cards:[{id:'c',closingDay:15,dueDay:24}],
+    transactions:[
+      tx('food','2026-12-02',-80,{category:'alimentacao',confirmed:true}),
+      tx('planned','2026-12-06',-20,{category:'transporte',status:'planned'}),
+      tx('fixed','2026-12-03',-40,{category:'transporte',recurrence:'monthly',confirmed:true}),
+      tx('invoice','2026-12-01',-100,{category:'fatura',confirmed:true})
+    ],cardPurchases:[{id:'p',cardId:'c',category:'compras',date,amount:30}]};
+  const draft = {date,category:'lazer',amount:-40};
+  const week = F.weeklyLiving(state,date,date,{draft});
+  assert.deepEqual([week.start,week.end,week.spent,week.planned,week.left,week.afterLeft],
+    ['2026-11-30','2026-12-06',11000,2000,7000,3000]);
+  assert.equal(F.ledger(state,date,week.end).entries.find(row=>row.isVirtualLiving).amountCents,-week.left);
+  assert.equal(F.weeklyLiving(state,date,date,{draft:{...draft,amount:-100}}).afterOver,3000);
+  assert.equal(F.weeklyLiving(state,date,date,{draft:{...draft,owner:'shared',splitMe:25}}).afterLeft,6000);
+  assert.equal(F.weeklyLiving(state,date,date,{draft:{...draft,category:'fatura'}}).afterLeft,7000);
+  assert.equal(F.weeklyLiving(state,'2026-12-07',date).left,20000);
+  assert.equal(F.weeklyLiving(state,date,date,{card:true,excludePurchase:'p',draft:{...draft,amount:30}}).afterLeft,7000);
+});
+
 test('saldo no cabeçalho fecha cada dia com todas as movimentações da conta', () => {
   const date = '2026-12-02';
   const state = { initialBalance:1000, transactions:[

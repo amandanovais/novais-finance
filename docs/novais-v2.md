@@ -54,7 +54,9 @@ Em **Simular desconto de adiantamento salarial**, informe a parcela do salário 
 
 ### Verba semanal e viagens
 
-Em **Plano da reserva → Gastos do dia a dia e viagens**, salve quanto precisa para viver por semana. A projeção separa o saldo da verba na segunda-feira, ou hoje para a semana atual. Compras de alimentação, restaurante, delivery, transporte, lazer e compras pessoais já lançadas naquela semana reduzem a provisão. Contas fixas, parcelas e gastos vinculados a uma viagem seguem no fluxo próprio.
+Em **Início → Definir verba semanal** ou **Plano da reserva → Verba semanal para o dia a dia**, salve quanto precisa para viver por semana. A projeção separa o saldo dessa verba na segunda-feira, ou hoje para a semana atual. Gastos de alimentação, restaurante, delivery, transporte, lazer e compras pessoais reduzem a provisão. As contas fixas, despesas parceladas lançadas no Extrato, assinaturas do cartão e gastos vinculados a uma viagem têm previsão própria.
+
+Ao registrar uma despesa ou compra no cartão, o app mostra quanto já foi gasto, quanto já está previsto e quanto resta na semana da data escolhida. Ao digitar o valor, ele indica o que sobraria ou quanto ficaria acima da verba. Compras no cartão comprometem a verba pelo total na semana da compra, e o pagamento da fatura só afeta o fluxo de caixa. Em **Posso comprar?**, o mesmo resumo acompanha a simulação do saldo futuro.
 
 Em **Planejar → Reserva e viagens**, informe um valor total ou calcule pelo número de dias e o gasto do grupo por dia. Com **Incluir no fluxo de caixa** ativado, os itens da viagem já cadastrados abatem a provisão e mantêm seus próprios vencimentos. Com data definida, o restante é distribuído pelos dias da viagem. Se só informar o mês, o valor é separado no início do mês para preservar o dinheiro antes de recebimentos posteriores. As provisões entram no Extrato como previstas e deixam de aparecer após o período da viagem. O plano da reserva recalcula saques e devoluções considerando esses valores.
 

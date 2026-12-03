@@ -502,6 +502,45 @@ async function main() {
     assert.deepEqual(await b.evaluate(()=>dataSession.raw.transactions),originalTransactions);
     assert.equal(await b.evaluate(()=>cashForecast().end),originalClosing);
 
+    await b.evaluate(()=>firebase.database().ref(dbPath).update({
+      'transactions/weeklyFood':{id:'weeklyFood',desc:'Mercado de teste',date:'2026-12-05',amount:-80,category:'alimentacao',status:'realized'},
+      'transactions/weeklyTransport':{id:'weeklyTransport',desc:'Transporte de teste',date:'2026-12-06',amount:-20,category:'transporte',status:'planned'},
+      'cardPurchases/weeklyPurchase':{id:'weeklyPurchase',desc:'Compra semanal de teste',cardId:'test_card',
+        date:'2026-12-05',amount:30,category:'compras',installments:1,owner:'me'}
+    }));
+    await a.waitForFunction(()=>S.cardPurchases.some(row=>row.id==='weeklyPurchase'));
+    await nav.getByRole('button',{name:'Início',exact:true}).click();
+    const homeWeek = a.locator('.home-weekly');
+    assert.match(await homeWeek.innerText(),/Já gasto\s+R\$\s110,00/);
+    assert.match(await homeWeek.innerText(),/Já previsto\s+R\$\s20,00/);
+    assert.match(await homeWeek.innerText(),/Resta na semana\s+R\$\s70,00/);
+    await a.locator('#fabBtn').click();
+    const add = a.locator('#addModal.open');
+    const preview = add.locator('#v2AddWeekly');
+    await add.locator('#catPicker .cat-chip').filter({hasText:'Alimentação'}).click();
+    await add.getByLabel('Valor',{exact:true}).fill('40');
+    assert.match(await preview.innerText(),/Cabe na verba\. Restam R\$\s30,00/);
+    if (process.env.NOVAIS_CAPTURE_DIR) {
+      await a.evaluate(()=>{hideToast(); document.querySelector('#addModal .modal').scrollTop=0;});
+      await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-verba-nova-compra-celular.png'),animations:'disabled'});
+    }
+    await add.getByLabel('Valor',{exact:true}).fill('80');
+    assert.match(await preview.innerText(),/Passa da verba em R\$\s10,00/);
+    await add.getByLabel('Data',{exact:true}).fill('2026-12-07');
+    assert.match(await preview.innerText(),/Restam R\$\s120,00/);
+    await add.locator('#typeIn').click();
+    assert.equal(await preview.isHidden(),true);
+    await add.locator('.modal-close').click();
+    await nav.getByRole('button',{name:'Cartões',exact:true}).click();
+    await a.getByRole('button',{name:/Compra rápida/}).click();
+    const purchase = a.locator('#purchaseModal.open');
+    await purchase.getByLabel('Valor total',{exact:true}).fill('40');
+    await purchase.locator('#pInstallments').fill('2');
+    const cardWeek = purchase.locator('#v2PurchaseWeekly');
+    assert.match(await cardWeek.innerText(),/Restam R\$\s30,00/);
+    assert.match(await cardWeek.innerText(),/O total da compra entra na verba da semana/);
+    await purchase.locator('.modal-close').click();
+
     const unauth = await fetch('http://127.0.0.1:9000/users/'+uid+'.json?ns=demo-novais-default-rtdb');
     assert.equal(unauth.status,401);
     const other = await emulate({});
