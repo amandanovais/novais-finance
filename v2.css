@@ -350,3 +350,75 @@ body[data-page]:not([data-page="Tx"]) .plan-tabs button[aria-pressed="false"] {
 .weekly-preview .workspace-metrics div { padding:.55rem; }
 .weekly-preview .weekly-positive { color:var(--green); }
 .weekly-preview .weekly-warning { color:var(--red); }
+.tx-weekly-note {
+  margin:0 20px .75rem;
+  color:var(--text3);
+  font-size:.8rem;
+  line-height:1.45;
+}
+.month-sum-balance.has-weekly-scenarios > dd { flex-basis:100%; }
+.day-header.has-weekly-scenarios { display:block; }
+.has-weekly-scenarios .day-totals { margin-top:.35rem; text-align:left; }
+.tx-balance-scenarios {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:.4rem;
+  margin:.3rem 0 0;
+}
+.tx-balance-scenarios > div {
+  min-width:0;
+  padding:.42rem .55rem;
+  border-radius:.5rem;
+  font-size:.78rem;
+  line-height:1.35;
+}
+.tx-balance-scenarios dt {
+  font-size:inherit;
+  font-weight:650;
+  color:inherit;
+}
+.tx-balance-scenarios dd {
+  margin:.16rem 0 0;
+  font-size:.9rem;
+  font-weight:750;
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+.weekly-scenario-use { background:var(--purple-bg); color:var(--purple2); }
+.weekly-scenario-hold { background:var(--green-bg); color:var(--green); }
+.tx-balance-scenarios .weekly-scenario-negative { color:var(--red); }
+.tx-weekly-provision {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:.2rem .55rem;
+  align-items:center;
+  padding:.66rem .8rem .4rem;
+  margin:.45rem;
+  border:1px dashed var(--purple);
+  border-radius:.65rem;
+  background:var(--purple-bg);
+  color:var(--purple2);
+  font-size:.88rem;
+}
+.tx-weekly-provision p { margin:.2rem 0 0; color:var(--text2); font-size:.78rem; }
+.tx-weekly-provision button {
+  justify-self:start;
+  padding:.4rem 0;
+  min-height:2.75rem;
+  color:inherit;
+  background:transparent;
+  border:0;
+  font:inherit;
+  text-decoration:underline;
+  cursor:pointer;
+}
+.cal-day.cal-day-with-verba { box-shadow:inset 0 0 0 1px var(--purple); }
+.cal-verba-mark, .cal-day-detail-tx.cal-verba-detail {
+  background:var(--purple-bg);
+  color:var(--purple2);
+  border-radius:.35rem;
+  padding:.1rem .28rem;
+}
+.cal-verba-mark { font-size:.58rem; }
+.cal-day-detail-tx.cal-verba-detail { gap:.5rem; padding:.55rem; }
+.cal-scenarios { margin-top:.65rem; font-size:.8rem; }

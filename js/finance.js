@@ -440,16 +440,18 @@
       safe: pendingBalance ? 0 : Math.max(0, window.lowest - margin), margin, scope };
   }
   function closingBalances({ opening, today, actual, running, entries }, dates) {
-    let balance = opening, postedIndex = 0, forecastIndex = 0;
+    let balance = opening, postedIndex = 0, forecastIndex = 0, livingOutflow = 0;
     const closing = new Map();
     for (const date of [...new Set(dates)].sort()) {
       while (postedIndex < actual.length && actual[postedIndex].date <= date) {
         balance = running[actual[postedIndex++].id];
       }
       while (forecastIndex < entries.length && entries[forecastIndex].date <= date) {
-        balance = entries[forecastIndex++].balance;
+        const row = entries[forecastIndex++];
+        balance = row.balance;
+        if (row.isVirtualLiving) livingOutflow -= row.amountCents;
       }
-      closing.set(date, { balance, projected: date > today || forecastIndex > 0 });
+      closing.set(date, { balance, withoutLiving:balance+livingOutflow, projected: date > today || forecastIndex > 0 });
     }
     return closing;
   }
@@ -465,8 +467,10 @@
       outgoing:sum.outgoing + Math.max(0,-row.amountCents),
       count:sum.count+1
     }),{incoming:0,outgoing:0,count:0});
-    return { opening:balances.get(previous).balance, closing:balances.get(end).balance,
-      projected:balances.get(end).projected, actual:totals(actual), planned:totals(planned), rows:[...actual,...planned] };
+    const closing = balances.get(end);
+    return { opening:balances.get(previous).balance, closing:closing.balance, closingWithoutLiving:closing.withoutLiving,
+      projected:closing.projected, actual:totals(actual), planned:totals(planned.filter(row=>!row.isVirtualLiving)),
+      rows:[...actual,...planned] };
   }
   function monthly(state, month, today, scope = 'me') {
     const totals = { income: 0, expense: 0, expected: 0, plannedExpense: 0 };
