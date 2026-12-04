@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261203-cenarios-da-verba"></script>
-<script src="./js/storage.js?v=20261203-cenarios-da-verba"></script>
-<script src="./js/operations.js?v=20261203-cenarios-da-verba"></script>
-<script src="./js/statements.js?v=20261203-cenarios-da-verba"></script>
+<script src="./js/finance.js?v=20261204-verba-visivel"></script>
+<script src="./js/storage.js?v=20261204-verba-visivel"></script>
+<script src="./js/operations.js?v=20261204-verba-visivel"></script>
+<script src="./js/statements.js?v=20261204-verba-visivel"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -662,7 +662,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261203-cenarios-da-verba">
+<link rel="stylesheet" href="./v2.css?v=20261204-verba-visivel">
 </head>
 <body data-theme="dark" data-page="Home">
 
@@ -789,7 +789,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     </div>
   </div>
   <dl class="month-summary-bar" id="monthSummaryBar" aria-label="Resumo mensal de caixa da sua conta"></dl>
-  <p class="tx-weekly-note" id="txWeeklyNote" hidden>Os dois saldos incluem as contas já lançadas. A diferença é a parte da verba semanal ainda sem gasto registrado até a data.</p>
+  <aside class="tx-weekly-note" id="txWeeklyNote" aria-label="Verba semanal no Extrato"></aside>
   <div class="view-toggle">
     <button class="view-toggle-btn active" id="vtList" onclick="setTxMode('list')">📋 Lista</button>
     <button class="view-toggle-btn" id="vtCal" onclick="setTxMode('calendar')">📅 Calendário</button>
@@ -800,7 +800,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   <!-- Lista -->
   <div id="txListSection">
     <div class="tabs-row">
-      <div class="tab-pill active" onclick="setTxView('all',this)">Todos</div>
+      <div class="tab-pill active" id="txShowAll" onclick="setTxView('all',this)">Todos</div>
       <div class="tab-pill" onclick="setTxView('expenses',this)">Gastos</div>
       <div class="tab-pill" onclick="setTxView('income',this)">Entradas</div>
       <div class="tab-pill" onclick="setTxView('fixed',this)">Fixos</div>
@@ -3733,8 +3733,10 @@ function renderTxPage(){
 
 function renderMonthSummaryBar(forecast,month){
   const summary = F.statementMonth(forecast,month);
-  const scenarios = statementScenarios(summary.closing,summary.closingWithoutLiving);
-  const future = month > forecast.today.slice(0,7);
+  const currentMonth = forecast.today.slice(0,7);
+  const hasBudget = F.weeklyLivingLimit(S)>0;
+  const scenarios = statementScenarios(summary.closing,summary.closingWithoutLiving,hasBudget && month>=currentMonth);
+  const future = month > currentMonth;
   const mixed = !future && summary.projected;
   const totals = [
     ['Entradas','incoming','var(--green)'],
@@ -3753,18 +3755,54 @@ function renderMonthSummaryBar(forecast,month){
       </dt>
       <dd style="color:${summary.closing<0 ? 'var(--red)' : 'var(--text)'}">${scenarios || fmt(summary.closing/100)}</dd>
     </div>`;
-  document.getElementById('txWeeklyNote').hidden=!scenarios;
+  const hasProvision = summary.rows.some(row=>row.isVirtualLiving);
+  const weeklyNote = document.getElementById('txWeeklyNote');
+  if (month<currentMonth) {
+    weeklyNote.innerHTML = '<p>Abra o mês atual para conferir os cenários da verba semanal.</p>'+
+      '<button type="button" onclick="openCurrentStatementMonth()">Ir para o mês atual</button>';
+  } else if (!hasBudget) {
+    weeklyNote.innerHTML = '<p>Ative a verba semanal para comparar o saldo se usar ou segurar o dinheiro.</p>'+
+      '<button type="button" data-v2-action="weeklyConfig">Definir verba semanal</button>';
+  } else if (hasProvision) {
+    weeklyNote.innerHTML = '<p>As contas lançadas entram nos dois saldos. A diferença é a verba semanal ainda sem gasto registrado.</p>'+
+      '<button type="button" onclick="showStatementProvision()">Ver previsão na lista</button>';
+  } else {
+    weeklyNote.textContent = summary.closing===summary.closingWithoutLiving ?
+      'Os saldos são iguais porque a verba deste mês já está comprometida com gastos lançados.' :
+      'A diferença entre os saldos vem da verba que ainda estava prevista nos meses anteriores.';
+  }
   const btn=document.getElementById('todayJumpBtn');
-  if (btn) btn.style.display=month===forecast.today.slice(0,7)?'flex':'none';
+  if (btn) btn.style.display=month===currentMonth?'flex':'none';
 }
 
-function statementScenarios(balance,withoutLiving) {
-  if (balance===withoutLiving) return '';
+function statementScenarios(balance,withoutLiving,showEqual=false) {
+  if (!showEqual && balance===withoutLiving) return '';
   return '<dl class="tx-balance-scenarios">'+[
     ['Se usar a verba',balance,'weekly-scenario-use'],
     ['Se segurar a verba',withoutLiving,'weekly-scenario-hold']
   ].map(([label,value,style])=>'<div class="'+style+'"><dt>'+label+'</dt><dd'+
     (value<0?' class="weekly-scenario-negative"':'')+'>'+fmt(value/100)+'</dd></div>').join('')+'</dl>';
+}
+
+function openCurrentStatementMonth() {
+  const [year,month] = td().split('-').map(Number);
+  S.currentYear=year;
+  S.currentMonth=month-1;
+  calSel=null;
+  renderTxPage();
+}
+
+function showStatementProvision() {
+  const month=pfx(S.currentYear,S.currentMonth);
+  const forecast=cashForecast(F.monthEnd(month+'-01'));
+  S.catFilter=null;
+  document.getElementById('searchInput').value='';
+  setTxMode('list');
+  setTxView('all',document.getElementById('txShowAll'),forecast);
+  renderFilterChips(forecast,month);
+  const row=document.querySelector('.tx-weekly-provision');
+  row?.querySelector('button')?.focus({preventScroll:true});
+  row?.scrollIntoView({block:'nearest'});
 }
 
 function jumpToToday(){
@@ -3801,7 +3839,7 @@ function renderFilterChips(forecast,month) {
   document.getElementById('filterChips').replaceChildren(...chips);
 }
 function toggleFilters(){document.getElementById('filterPanel').classList.toggle('open');document.getElementById('filterToggle').classList.toggle('active');}
-function setTxView(v,el){S.txView=v;document.querySelectorAll('.tab-pill').forEach(t=>t.classList.remove('active'));el.classList.add('active');renderTxList();}
+function setTxView(v,el,forecast){S.txView=v;document.querySelectorAll('.tab-pill').forEach(t=>t.classList.remove('active'));el.classList.add('active');renderTxList(forecast);}
 
 
 function acordoVirtualAction(id){
@@ -5431,6 +5469,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261203-cenarios-da-verba"></script>
+<script src="./js/workspace.js?v=20261204-verba-visivel"></script>
 </body>
 </html>

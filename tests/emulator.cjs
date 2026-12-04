@@ -432,8 +432,10 @@ async function main() {
     assert.match(await a.locator('#v2CashRows').innerText(),/Salário dia 15/);
     assert.deepEqual(await themeColors(a),['#f7f0ff','#006b3f','#6e2ac2','#a71747','#795000']);
 
-    await nav.getByRole('button',{name:'Mais',exact:true}).click();
-    await a.getByRole('button',{name:'Plano da reserva',exact:true}).click();
+    await nav.getByRole('button',{name:'Extrato',exact:true}).click();
+    const weeklyNote = a.locator('#txWeeklyNote');
+    assert.match(await weeklyNote.innerText(),/Ative a verba semanal/);
+    await weeklyNote.getByRole('button',{name:'Definir verba semanal'}).click();
     const weeklyForm = a.locator('#v2WeeklyLivingForm');
     assert.equal(await weeklyForm.locator('input[name=amount]').inputValue(),'200');
     assert.equal(await b.evaluate(()=>S.v2.weeklyLivingCents),undefined);
@@ -568,7 +570,9 @@ async function main() {
     await a.locator('#pageTx .tab-pill').filter({hasText:/^Gastos$/}).click();
     assert.equal(await a.locator('#txList .tx-weekly-provision').count(),0);
     assert.match(await summary.innerText(),/Se segurar a verba\s+R\$\s1\.200,00/);
-    await a.locator('#pageTx .tab-pill').filter({hasText:/^Todos$/}).click();
+    await weeklyNote.getByRole('button',{name:'Ver previsão na lista'}).click();
+    assert.equal(await a.locator('#txShowAll').evaluate(element=>element.classList.contains('active')),true);
+    assert.equal(await a.locator('#txList .tx-weekly-provision').count(),5);
     await a.getByRole('button',{name:/Calendário/}).click();
     const calVerba = a.locator('#calGrid [onclick*="2026-12-07"]');
     assert.match(await calVerba.innerText(),/Verba/);
@@ -579,6 +583,18 @@ async function main() {
     assert.match(await calVerbaDetail.innerText(),/Se segurar a verba\s+R\$\s900,00/);
     assert.deepEqual(await b.evaluate(()=>Object.keys(dataSession.raw.transactions).sort()),['bill','food','income','transit']);
     assert.equal(await a.evaluate(()=>curBal()),920);
+
+    await a.locator('#pageTx .month-btn').first().click();
+    await weeklyNote.getByRole('button',{name:'Ir para o mês atual'}).click();
+    assert.match(await summary.innerText(),/Se segurar a verba\s+R\$\s1\.200,00/);
+    await Promise.all([a,b].map(page=>page.clock.setFixedTime(new Date(2026,11,31,12))));
+    await b.evaluate(()=>firebase.database().ref(dbPath+'/transactions/marketEnd').set({
+      id:'marketEnd',desc:'Mercado de fim do mês',date:'2026-12-30',amount:-200,category:'alimentacao',status:'realized'
+    }));
+    await a.waitForFunction(()=>S.transactions.some(row=>row.id==='marketEnd'));
+    assert.match(await weeklyNote.innerText(),/Os saldos são iguais/);
+    assert.equal(await summary.locator('.weekly-scenario-use dd').innerText(),
+      await summary.locator('.weekly-scenario-hold dd').innerText());
 
     const unauth = await fetch('http://127.0.0.1:9000/users/'+uid+'.json?ns=demo-novais-default-rtdb');
     assert.equal(unauth.status,401);
