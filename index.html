@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261204-editar-reserva"></script>
-<script src="./js/storage.js?v=20261204-editar-reserva"></script>
-<script src="./js/operations.js?v=20261204-editar-reserva"></script>
-<script src="./js/statements.js?v=20261204-editar-reserva"></script>
+<script src="./js/finance.js?v=20261204-rendimento-reserva"></script>
+<script src="./js/storage.js?v=20261204-rendimento-reserva"></script>
+<script src="./js/operations.js?v=20261204-rendimento-reserva"></script>
+<script src="./js/statements.js?v=20261204-rendimento-reserva"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -513,7 +513,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 .fab:active{transform:scale(.9) rotate(45deg)}
 .toast{position:fixed;bottom:calc(90px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--surface);border:1px solid var(--border);color:var(--text);padding:12px 20px;border-radius:14px;font-size:13px;font-weight:600;z-index:500;opacity:0;transition:opacity .3s;pointer-events:none;display:flex;align-items:center;gap:10px;box-shadow:0 8px 32px var(--shadow);max-width:90%}
 .toast.show{opacity:1;pointer-events:all}
-.toast-undo{color:var(--green);cursor:pointer;font-weight:800;padding:4px 10px;border-radius:8px;background:var(--green-bg)}
+.toast-undo{color:var(--green);cursor:pointer;font:inherit;font-weight:800;padding:4px 10px;border-radius:8px;background:var(--green-bg);border:0}
 .empty-state{text-align:center;padding:50px 20px;color:var(--text3)}
 .empty-state .emoji{font-size:48px;margin-bottom:12px}
 .empty-state .title{font-size:16px;font-weight:700;color:var(--text2)}
@@ -662,7 +662,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261204-editar-reserva">
+<link rel="stylesheet" href="./v2.css?v=20261204-rendimento-reserva">
 </head>
 <body data-theme="dark" data-page="Home">
 
@@ -1243,7 +1243,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   <article class="workspace-card">
     <h2>Registrar movimentação realizada</h2>
     <form id="v2ReserveForm" class="workspace-fields">
-      <label>Tipo<select name="kind"><option value="withdraw">Saque da reserva</option><option value="aport">Devolução à reserva</option></select></label>
+      <label>Tipo<select name="kind"><option value="withdraw">Saque da reserva</option><option value="aport">Devolução à reserva</option><option value="yield">Rendimento que ficou aplicado</option></select></label>
       <label>Investimento da reserva<select name="invest" id="v2ReserveInvestment" required></select></label>
       <label>Valor (R$)<input name="amount" type="number" min=".01" step=".01" required></label>
       <label>Data da movimentação<input name="date" type="date" required></label>
@@ -1328,8 +1328,10 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     <label>Valor (R$)<input name="amount" type="number" min=".01" step=".01" inputmode="decimal" required></label>
     <label>Data da movimentação<input name="date" type="date" required></label>
     <label>Observação (opcional)<input name="notes" maxlength="160"></label>
+    <label class="workspace-check" id="v2InvestmentYieldOption" hidden><input name="asYield" type="checkbox"> Foi rendimento e ficou aplicado</label>
     <div class="workspace-actions">
       <button type="submit">Revisar alteração</button>
+      <button type="button" class="investment-remove" data-v2-action="removeInvestmentEdit">Excluir movimentação</button>
       <button type="button" onclick="document.getElementById('v2InvestmentEditDialog').close()">Cancelar</button>
     </div>
   </form>
@@ -1351,7 +1353,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 <button class="fab" id="fabBtn" style="display:none" onclick="smartFab()">+</button>
 <div class="toast" id="toast" role="status">
   <span id="toastMsg"></span>
-  <span class="toast-undo" onclick="undoDelete()">DESFAZER</span>
+  <button type="button" class="toast-undo" id="toastUndo" hidden>Desfazer</button>
 </div>
 
 <!-- ════════════════════════════════════════
@@ -1671,14 +1673,16 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
     <div class="type-toggle">
       <div class="type-btn act-in" id="moveTypeAport" onclick="setMoveType('aport')">📥 Aporte</div>
       <div class="type-btn" id="moveTypeWithdraw" onclick="setMoveType('withdraw')">📤 Resgate</div>
+      <button type="button" class="type-btn" id="moveTypeYield" onclick="setMoveType('yield')">Rendimento</button>
     </div>
   </div>
   <div class="form-row">
-    <div class="form-group"><label class="form-label">Valor (R$)</label><input class="form-input" id="moveAmount" type="number" step="0.01" placeholder="0,00"></div>
-    <div class="form-group"><label class="form-label">Data</label><input class="form-input" id="moveDate" type="date"></div>
+    <div class="form-group"><label class="form-label" for="moveAmount">Valor (R$)</label><input class="form-input" id="moveAmount" type="number" step="0.01" placeholder="0,00"></div>
+    <div class="form-group"><label class="form-label" for="moveDate">Data</label><input class="form-input" id="moveDate" type="date"></div>
   </div>
   <div class="form-group"><label class="form-label">Notas (opcional)</label><input class="form-input" id="moveNotes" placeholder="Observação..."></div>
   <label id="moveReserveReturnLabel" class="form-group" hidden><input id="moveReserveReturn" type="checkbox"> Este aporte devolve dinheiro à reserva</label>
+  <p id="moveYieldNote" class="recurrence-note" hidden>O rendimento fica no próprio investimento, sem movimentação bancária.</p>
   <input type="hidden" id="moveInvestId" value="">
   <button class="btn-primary" onclick="saveInvestMove()">Confirmar</button>
 </div></div>
@@ -2968,7 +2972,7 @@ function deleteTx(id){
         lastDel={items:toDelete};
         S.transactions=S.transactions.filter(t=>!toDelete.find(d=>d.id===t.id));
         sync();renderAll();
-        showToast(`${toDelete.length} transações na lixeira`);
+        showToast(`${toDelete.length} transações na lixeira`,undoDelete);
         return;
       }
     }
@@ -2980,7 +2984,7 @@ function deleteTx(id){
   lastDel={items:[tx]};
   S.transactions=S.transactions.filter(t=>t.id!==id);
   sync();renderAll();
-  showToast(`"${tx.desc}" na lixeira`);
+  showToast(`"${tx.desc}" na lixeira`,undoDelete);
 }
 function deleteGroup(gid) {
   const items=S.transactions.filter(t=>t.groupId===gid);
@@ -2988,7 +2992,7 @@ function deleteGroup(gid) {
   lastDel={items};
   S.transactions=S.transactions.filter(t=>t.groupId!==gid);
   sync(); renderAll();
-  showToast(`${items.length} itens na lixeira`);
+  showToast(`${items.length} itens na lixeira`,undoDelete);
 }
 function undoDelete() {
   if (!lastDel) return;
@@ -3153,13 +3157,21 @@ function updateSplitHint(prefix) {
 // TOAST
 // ═══════════════════════════════════════════════════════════════
 const htmlText = closingEsc;
-function showToast(msg) {
+function showToast(msg,undo) {
   clearTimeout(toastTmr);
   document.getElementById('toastMsg').textContent=msg;
+  const action=document.getElementById('toastUndo');
+  action.hidden=!undo;
+  action.onclick=undo || null;
   document.getElementById('toast').classList.add('show');
   toastTmr=setTimeout(hideToast,5000);
 }
-function hideToast(){ document.getElementById('toast').classList.remove('show'); }
+function hideToast(){
+  document.getElementById('toast').classList.remove('show');
+  const action=document.getElementById('toastUndo');
+  action.hidden=true;
+  action.onclick=null;
+}
 
 // ═══════════════════════════════════════════════════════════════
 // SALÁRIO
@@ -4731,6 +4743,7 @@ function renderInvestPage(){
           <button class="btn-secondary" style="margin:0;padding:8px;font-size:12px" onclick="openInvestMove('${inv.id}')">💰 Movimentar</button>
           <button class="btn-secondary" style="margin:0;padding:8px;font-size:12px" onclick="openInvestModal('${inv.id}')">✏️ Editar</button>
         </div>
+        ${V2.investmentHistory(inv.id)}
       </div>`;
     });
   }
@@ -4796,6 +4809,8 @@ function setMoveType(t){
   document.getElementById('moveReserveReturnLabel').hidden = t!=='aport' || !F.isReserveInvestment(inv);
   document.getElementById('moveTypeAport').className   ='type-btn'+(t==='aport'?   ' act-in':'');
   document.getElementById('moveTypeWithdraw').className='type-btn'+(t==='withdraw'?' act-out':'');
+  document.getElementById('moveTypeYield').className='type-btn'+(t==='yield'?' act-in':'');
+  document.getElementById('moveYieldNote').hidden=t!=='yield';
 }
 function openInvestMove(investId){
   const inv=S.investments.find(x=>x.id===investId);if(!inv)return;
@@ -4815,6 +4830,7 @@ function saveInvestMove(){
   if (S.modoAperto && investMoveType === 'withdraw' && !notes) return showToast('Informe o motivo do resgate.');
   const inv=S.investments.find(x=>String(x.id)===investId);
   if(!inv||!Number.isFinite(amount)||amount<=0||!F.validDate(date)){alert('Preencha valor e data!');return;}
+  if(investMoveType==='yield') return V2.recordInvestmentYield(investId,amount,date,notes);
   const reserve = F.isReserveInvestment(inv);
   const reserveRepayment = reserve && investMoveType==='aport' && document.getElementById('moveReserveReturn').checked;
   const investmentMoveId = genId();
@@ -5495,6 +5511,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261204-editar-reserva"></script>
+<script src="./js/workspace.js?v=20261204-rendimento-reserva"></script>
 </body>
 </html>

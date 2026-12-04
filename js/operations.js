@@ -13,7 +13,8 @@
     reconcile: ['owner', 'targetCents', 'date', 'items'],
     transfer: ['owner', 'toOwner', 'desc', 'amountCents', 'date'],
     investmentMove: ['owner', 'investmentId', 'movement', 'desc', 'amountCents', 'date', 'reserveRepayment'],
-    editInvestmentMove: ['movementId', 'amountCents', 'date', 'notes'],
+    editInvestmentMove: ['movementId', 'amountCents', 'date', 'notes', 'asYield'],
+    removeInvestmentMove: ['movementId'],
     createBudget: ['category', 'amountCents', 'period', 'thresholds'],
     createGoal: ['desc', 'amountCents', 'date', 'owner'],
     updatePlan: ['marginCents', 'weeklyCapCents', 'weeklyLivingCents', 'reserveCents', 'cycle']
@@ -60,7 +61,8 @@
     const linked = new Set(transactions.filter(row=>row.investmentMoveId).map(row=>String(row.investmentMoveId)));
     const legacyMatch = (move, tx) => {
       const asset = investments.get(String(move.investmentId));
-      if (!asset || tx.investmentMoveId || tx.invoiceRef || tx.transferId || tx.category!=='investimento' || tx.date!==move.date)
+      if (!asset || !['aport','withdraw'].includes(move.type) || tx.investmentMoveId || tx.invoiceRef ||
+        tx.transferId || tx.category!=='investimento' || tx.date!==move.date)
         return false;
       const labels = move.type==='withdraw' ? ['Resgate: '] : ['Aporte: ','Devolução à reserva: '];
       return labels.some(prefix=>tx.desc===prefix+asset.name) && F.cents(tx.amount)===(move.type==='withdraw'?1:-1)*F.cents(move.amount)
@@ -71,8 +73,10 @@
     const requestedMove = movementId ?? transaction?.investmentMoveId;
     const movement = requestedMove!=null ? unique(moves.filter(row=>String(row.id)===String(requestedMove))) :
       transaction && unique(moves.filter(row=>!linked.has(String(row.id)) && legacyMatch(row,transaction)));
-    if (!movement || movement.id==null || !['withdraw','aport'].includes(movement.type)) return null;
+    if (!movement || movement.id==null || !['withdraw','aport','yield'].includes(movement.type)) return null;
     const links = transactions.filter(row=>row.investmentMoveId && String(row.investmentMoveId)===String(movement.id));
+    const investment = investments.get(String(movement.investmentId));
+    if (movement.type==='yield') return transaction || links.length ? null : { movement, transaction:null, investment };
     if (links.length) {
       if (links.length!==1 || (transaction && transaction!==links[0])) return null;
       transaction = links[0];
@@ -82,7 +86,6 @@
         moves.filter(row=>!linked.has(String(row.id)) && legacyMatch(row,candidate)).length!==1) return null;
       transaction = candidate;
     }
-    const investment = investments.get(String(movement.investmentId));
     return transaction.id!=null ? { movement, transaction, investment } : null;
   }
 
@@ -222,22 +225,23 @@
       describe(messages[op.type], owner + ' → ' + op.toOwner, op.amountCents, op.date);
     } else if (op.type === 'investmentMove') {
       const investment = state.investments.find(row => String(row.id) === required(op, 'investmentId'));
-      assert(investment && ['aport','withdraw'].includes(op.movement) && owner !== 'shared' && money(op.amountCents, 1) &&
+      assert(investment && ['aport','withdraw','yield'].includes(op.movement) && owner !== 'shared' && money(op.amountCents, 1) &&
         F.validDate(op.date) && op.date <= today, 'Movimentação de investimento inválida.');
       const isAport = op.movement === 'aport';
+      const isWithdraw = op.movement === 'withdraw';
       const reserve = F.isReserveInvestment(investment);
       assert(op.reserveRepayment == null || (typeof op.reserveRepayment === 'boolean' &&
         (!op.reserveRepayment || (isAport && reserve))), 'Devoluções precisam ser aportes a um investimento marcado como reserva.');
       const amount = isAport ? -op.amountCents : op.amountCents;
-      const desc = (isAport ? 'Aporte: ' : 'Resgate: ') + investment.name;
-      assert(isAport || !state.modoAperto || cleanText(op.desc), 'Informe o motivo do resgate no modo recuperação.');
-      transaction(desc, amount, isAport ? 'contribution' : 'withdrawal', 'realized',
+      const label = op.reserveRepayment ? 'Devolução à reserva' : isAport ? 'Aporte' : isWithdraw ? 'Resgate' : 'Rendimento aplicado';
+      assert(!isWithdraw || !state.modoAperto || cleanText(op.desc), 'Informe o motivo do resgate no modo recuperação.');
+      if (isAport || isWithdraw) transaction(label+': '+investment.name, amount, isAport ? 'contribution' : 'withdrawal', 'realized',
         { category: 'investimento', investmentMoveId: idFor(op), notes: op.desc }, '_cash');
       state.investMovements.push({ id: idFor(op), investmentId: investment.id, type: op.movement,
-        owner, ...(reserve && !isAport ? { reserveWithdrawal:true } : {}),
+        owner, ...(reserve && isWithdraw ? { reserveWithdrawal:true } : {}),
         ...(op.reserveRepayment ? { reserveRepayment:true } : {}),
         date: op.date, amount: op.amountCents / 100, notes: op.desc, createdAt: now });
-      describe(op.reserveRepayment ? 'Devolução à reserva' : isAport ? 'Aporte' : 'Resgate', investment.name, amount, op.date);
+      describe(label, investment.name, amount, op.date);
     } else if (op.type === 'editInvestmentMove') {
       const pair = investmentPair(state,{movementId:required(op,'movementId')});
       assert(pair, 'Não encontrei um único lançamento do Extrato ligado a essa movimentação.');
@@ -246,16 +250,36 @@
       assert(money(amountCents,1) && F.validDate(date) && date<=today, 'Informe um valor positivo e uma data até hoje.');
       assert(notes==null || typeof notes==='string' && notes.length<=160 && (!notes.trim() || cleanText(notes)),
         'Informe uma observação válida de até 160 caracteres.');
+      assert(!present(op,'asYield') || op.asYield===true && movement.type==='aport' && transaction?.amount<0 && investment,
+        'Selecione um aporte vinculado ao investimento para corrigir como rendimento.');
       const before = [F.brl(F.cents(movement.amount)),movement.date].join(' · ');
       const signed = movement.type==='withdraw' ? amountCents : -amountCents;
       const changes = { date, ...(present(op,'notes') ? { notes:notes?.trim() || '' } : {}) };
       const next = { ...movement, ...changes, amount:amountCents/100 };
-      const linkedTransaction = { ...transaction, ...changes, amount:signed/100, investmentMoveId:movement.id };
+      const linkedTransaction = transaction && !op.asYield ?
+        { ...transaction, ...changes, amount:signed/100, investmentMoveId:movement.id } : null;
+      if (op.asYield) {
+        next.type='yield';
+        delete next.reserveRepayment;
+        delete next.reserveWithdrawal;
+      }
       assert(!same(movement,next) || !same(transaction,linkedTransaction), 'A movimentação já está atualizada.');
-      Object.assign(movement,next);
-      Object.assign(transaction,linkedTransaction);
-      describe('Editar movimentação · '+(investment?.name || transaction.desc),
+      state.investMovements[state.investMovements.indexOf(movement)]=next;
+      if (op.asYield) state.transactions.splice(state.transactions.indexOf(transaction),1);
+      else if (transaction) Object.assign(transaction,linkedTransaction);
+      describe((op.asYield ? 'Corrigir para rendimento aplicado · ' : 'Editar movimentação · ')+(investment?.name || transaction?.desc || 'Investimento'),
         before+' → '+F.brl(amountCents)+' · '+date+(present(op,'notes') ? ' · '+(changes.notes || 'Sem observação') : ''),null);
+      if (op.asYield) summary.push('O rendimento fica no investimento. A saída de '+F.brl(-F.cents(transaction.amount))+
+        ' sai do Extrato e o cálculo do valor a devolver será atualizado.');
+    } else if (op.type === 'removeInvestmentMove') {
+      const pair = investmentPair(state,{movementId:required(op,'movementId')});
+      assert(pair, 'Não encontrei a movimentação e seu vínculo para excluir com segurança.');
+      const { movement, transaction, investment } = pair;
+      state.investMovements.splice(state.investMovements.indexOf(movement),1);
+      if (transaction) state.transactions.splice(state.transactions.indexOf(transaction),1);
+      describe('Excluir movimentação · '+(investment?.name || transaction?.desc || 'Investimento'),
+        transaction ? 'O registro sai do investimento e do Extrato. Desfazer fica no histórico.' :
+          'O registro sai do investimento. Desfazer fica no histórico.', F.cents(movement.amount), movement.date);
     } else if (op.type === 'createBudget') {
       assert(op.category && money(op.amountCents, 1) && ['monthly','weekly','cycle'].includes(op.period), 'Orçamento inválido.');
       const thresholds = op.thresholds || [50,75,90,100];
@@ -295,7 +319,8 @@
       for (const [i, item] of op.items.entries()) {
         assert(Store.isObject(item) && ['createTransaction','transfer','investmentMove'].includes(item.type) &&
           subset(item, ['type', ...fields[item.type]]) && (!item.date || (F.validDate(item.date) && item.date <= today)) &&
-          (!item.owner || item.owner === owner) && (!item.status || item.status === 'realized'), 'Movimentação inválida na conciliação.');
+          (!item.owner || item.owner === owner) && (!item.status || item.status === 'realized') &&
+          item.movement!=='yield', 'Movimentação inválida na conciliação.');
         apply(state, { ...item, id: op.id + '_' + i, owner, date: item.date || today, status: 'realized' }, env);
       }
       const final = F.ledger(state, today, today, { scope: owner }).current;
@@ -339,7 +364,8 @@
       if (change.id) {
         const index = current.findIndex(row => String(row.id) === change.id);
         assert(same(current[index], change.after), 'Um lançamento foi alterado depois. O histórico foi preservado.');
-        if (change.before) current[index] = Store.clone(change.before);
+        if (change.before && index<0) current.push(Store.clone(change.before));
+        else if (change.before) current[index] = Store.clone(change.before);
         else current.splice(index, 1);
         if (change.field === 'cardPurchases') externalLinks.push(change.after);
       } else {
