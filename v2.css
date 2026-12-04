@@ -92,8 +92,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .workspace-fields, .workspace-actions { margin:.8rem 0; }
 .workspace-actions { display:flex; flex-wrap:wrap; }
 .workspace-page label, .workspace-dialog label { display:flex; flex-direction:column; gap:.35rem; color:var(--text2); font-size:.92rem; line-height:1.4; }
-.workspace-page label.workspace-check { flex-direction:row; align-items:center; min-height:2.75rem; }
-.workspace-page label input:not([type="checkbox"]), .workspace-page select, .workspace-page textarea, .workspace-dialog label input {
+.workspace-page label.workspace-check, .workspace-dialog label.workspace-check { flex-direction:row; align-items:center; min-height:2.75rem; }
+.workspace-page label input:not([type="checkbox"]), .workspace-page select, .workspace-page textarea, .workspace-dialog label input:not([type="checkbox"]) {
   width:100%; min-height:2.75rem; background:var(--bg2); color:var(--text); border:1px solid var(--border2); border-radius:.6rem; padding:.45rem; font:inherit; font-size:1rem;
 }
 .workspace-page input[type="checkbox"] { width:1.05rem; height:1.05rem; accent-color:var(--green); }
@@ -109,6 +109,13 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .workspace-chart { height:16rem; margin:1rem 0; }
 .workspace-dialog { color:var(--text); background:var(--surface); border:1px solid var(--border2); border-radius:1rem; max-height:80dvh; max-width:min(40rem, 94vw); padding:1.4rem; margin:auto; }
 .workspace-dialog::backdrop { background:#05030ccd; }
+.workspace-dialog .investment-remove { border-color:currentColor; color:var(--red); background:var(--red-bg); }
+.investment-history { margin-top:.75rem; }
+.investment-history summary { cursor:pointer; padding:.65rem 0; font-weight:650; }
+.investment-history [data-v2-action] {
+  min-height:2.75rem; padding:.4rem .6rem; margin-top:.4rem; border:1px solid var(--border2);
+  border-radius:.5rem; color:var(--text); background:var(--surface2); cursor:pointer; font:inherit;
+}
 .workspace-danger { color:var(--red) !important; }
 .workspace-page a { color:var(--purple2,var(--purple)); text-decoration:underline; }
 .workspace-page summary { padding:.65rem 0; cursor:pointer; font-weight:650; }

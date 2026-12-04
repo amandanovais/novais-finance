@@ -336,7 +336,7 @@ async function main() {
     await a.evaluate(()=>{ S.currentYear=2026; S.currentMonth=11; });
     await nav.getByRole('button',{name:'Extrato',exact:true}).click();
     await a.getByRole('button',{name:/Lista/}).click();
-    await a.locator('#txList [data-date="2026-12-05"] .tx-card').filter({hasText:'Aporte: Reserva fictícia'}).click();
+    await a.locator('#txList [data-date="2026-12-05"] .tx-card').filter({hasText:'Devolução à reserva: Reserva fictícia'}).click();
     await a.locator('#detailModal').getByRole('button',{name:'Editar movimentação'}).click();
     const editMovement = a.getByRole('dialog',{name:'Editar movimentação'});
     assert.equal(await editMovement.getByLabel('Valor (R$)',{exact:true}).inputValue(),'150');
@@ -631,6 +631,67 @@ async function main() {
     assert.match(await weeklyNote.innerText(),/Os saldos são iguais/);
     assert.equal(await summary.locator('.weekly-scenario-use dd').innerText(),
       await summary.locator('.weekly-scenario-hold dd').innerText());
+
+    await b.evaluate(()=>firebase.database().ref(dbPath).update({
+      initialBalance:1000,v2:{version:1},
+      investments:{yieldAsset:{id:'yieldAsset',name:'CDB de teste',amount:500,isReserve:true}},
+      investMovements:{
+        draw:{id:'draw',investmentId:'yieldAsset',type:'withdraw',date:'2026-12-28',amount:100},
+        wrong:{id:'wrong',investmentId:'yieldAsset',type:'aport',date:'2026-12-30',amount:40,reserveRepayment:true}
+      },
+      transactions:{
+        cashDraw:{id:'cashDraw',desc:'Resgate: CDB de teste',investmentMoveId:'draw',date:'2026-12-28',category:'investimento',amount:100,confirmed:true},
+        cashWrong:{id:'cashWrong',desc:'Devolução à reserva: CDB de teste',investmentMoveId:'wrong',date:'2026-12-30',category:'investimento',amount:-40,confirmed:true}
+      }
+    }));
+    await a.waitForFunction(()=>S.transactions.some(row=>row.id==='cashWrong'));
+    await nav.getByRole('button',{name:'Mais',exact:true}).click();
+    await a.getByRole('button',{name:'Investimentos',exact:true}).click();
+    await a.getByRole('button',{name:/Movimentar/}).click();
+    const investMovement = a.locator('#investMoveModal.open');
+    await investMovement.getByRole('button',{name:'Rendimento',exact:true}).click();
+    await investMovement.getByLabel('Valor (R$)',{exact:true}).fill('10');
+    await investMovement.getByRole('button',{name:'Confirmar',exact:true}).click();
+    await editReview.getByRole('button',{name:'Confirmar',exact:true}).click();
+    await b.waitForFunction(()=>S.investMovements.some(row=>row.type==='yield'));
+    assert.equal(await b.evaluate(()=>curBal()),1060);
+    assert.equal(await b.evaluate(()=>getInvestmentCurrentAmount(S.investments[0])),450);
+
+    await nav.getByRole('button',{name:'Extrato',exact:true}).click();
+    await a.getByRole('button',{name:/Lista/}).click();
+    await a.locator('#txList [data-date="2026-12-30"] .tx-card').filter({hasText:'Devolução à reserva: CDB de teste'}).click();
+    await a.locator('#detailModal').getByRole('button',{name:'Editar movimentação'}).click();
+    await editMovement.getByLabel('Foi rendimento e ficou aplicado').check();
+    if (process.env.NOVAIS_CAPTURE_DIR) {
+      await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-corrigir-rendimento-celular.png'),animations:'disabled'});
+    }
+    await editMovement.getByRole('button',{name:'Revisar alteração'}).click();
+    assert.match(await editReview.innerText(),/Corrigir para rendimento aplicado/);
+    assert.equal(await b.evaluate(()=>curBal()),1060);
+    await editReview.getByRole('button',{name:'Confirmar',exact:true}).click();
+    await b.waitForFunction(()=>!S.transactions.some(row=>row.id==='cashWrong'));
+    await editMovement.waitFor({state:'hidden'});
+    assert.equal(await b.evaluate(()=>curBal()),1100);
+    assert.equal(await b.evaluate(()=>getInvestmentCurrentAmount(S.investments[0])),450);
+    assert.equal(await b.evaluate(()=>F.reservePlan(S,td(),td()).pending),10000);
+
+    await nav.getByRole('button',{name:'Mais',exact:true}).click();
+    await a.getByRole('button',{name:'Investimentos',exact:true}).click();
+    const investmentHistory = a.locator('.investment-history');
+    await investmentHistory.getByText('Ver movimentações',{exact:true}).click();
+    await investmentHistory.locator('li').filter({hasText:/Rendimento aplicado.*40,00/s})
+      .getByRole('button',{name:'Editar movimentação'}).click();
+    await editMovement.getByRole('button',{name:'Excluir movimentação'}).click();
+    assert.match(await editReview.innerText(),/Excluir movimentação/);
+    await editReview.getByRole('button',{name:'Confirmar',exact:true}).click();
+    await b.waitForFunction(()=>!S.investMovements.some(row=>row.id==='wrong'));
+    assert.equal(await b.evaluate(()=>curBal()),1100);
+    assert.equal(await b.evaluate(()=>getInvestmentCurrentAmount(S.investments[0])),410);
+    await a.locator('#toastUndo').click();
+    await editReview.getByRole('button',{name:'Confirmar',exact:true}).click();
+    await b.waitForFunction(()=>S.investMovements.some(row=>row.id==='wrong' && row.type==='yield'));
+    assert.equal(await b.evaluate(()=>curBal()),1100);
+    assert.equal(await b.evaluate(()=>getInvestmentCurrentAmount(S.investments[0])),450);
 
     const unauth = await fetch('http://127.0.0.1:9000/users/'+uid+'.json?ns=demo-novais-default-rtdb');
     assert.equal(unauth.status,401);

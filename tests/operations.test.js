@@ -195,3 +195,46 @@ test('edição reconhece um resgate antigo e recusa vínculo ambíguo ou data fu
   }
   await assert.rejects(prepare(source,await envelope(source,[{...op,date:'2026-06-09'}])),/até hoje/);
 });
+
+test('rendimento aplicado e correção de devolução preservam o caixa e a dívida corretos',async()=>{
+  const source={initialBalance:1000,investments:[{id:'r',name:'Reserva de exemplo',amount:1000,isReserve:true}],
+    investMovements:[{id:'draw',investmentId:'r',date:'2026-06-02',amount:100,type:'withdraw'},
+      {id:'wrong',investmentId:'r',date:today,amount:40,type:'aport',reserveRepayment:true}],
+    transactions:[{id:'cashDraw',investmentMoveId:'draw',date:'2026-06-02',amount:100,confirmed:true},
+      {id:'cashWrong',investmentMoveId:'wrong',date:today,amount:-40,confirmed:true}]};
+  const correction=operation('editInvestmentMove',{movementId:'wrong',amountCents:4000,date:today,asYield:true});
+  const {state:corrected}=await prepare(source,await envelope(source,[correction]));
+  assert.equal(F.ledger(corrected,today,today).current,110000);
+  assert.equal(F.investmentAmount(corrected,corrected.investments[0],today),94000);
+  assert.equal(F.reservePlan(corrected,today,today).pending,10000);
+  assert.equal(corrected.investMovements[1].type,'yield');
+  assert.equal(corrected.investMovements[1].reserveRepayment,undefined);
+  assert.ok(!corrected.transactions.some(row=>row.id==='cashWrong'));
+  const restored=O.undo(corrected,'batch-1');
+  assert.deepEqual(restored.transactions,source.transactions);
+  assert.deepEqual(restored.investMovements,source.investMovements);
+
+  const yieldOperation=operation('investmentMove',{investmentId:'r',movement:'yield',date:today,amountCents:2500},'yield');
+  const {state:withYield}=await prepare(corrected,await envelope(corrected,[yieldOperation],'batch-2'));
+  assert.equal(F.investmentAmount(withYield,withYield.investments[0],today),96500);
+  assert.deepEqual(withYield.transactions,corrected.transactions);
+  assert.equal(F.reservePlan(withYield,today,today).pending,10000);
+  const yieldRemoval=operation('removeInvestmentMove',{movementId:'v2_yield'},'remove-yield');
+  const {state:yieldRemoved}=await prepare(withYield,await envelope(withYield,[yieldRemoval],'batch-3'));
+  assert.equal(F.investmentAmount(yieldRemoved,yieldRemoved.investments[0],today),94000);
+  assert.deepEqual(yieldRemoved.transactions,corrected.transactions);
+  assert.equal(F.investmentAmount(O.undo(yieldRemoved,'batch-3'),withYield.investments[0],today),96500);
+
+  const remove=operation('removeInvestmentMove',{movementId:'draw'},'remove');
+  const {state:removed}=await prepare(withYield,await envelope(withYield,[remove],'batch-4'));
+  assert.equal(F.ledger(removed,today,today).current,100000);
+  assert.equal(F.investmentAmount(removed,removed.investments[0],today),106500);
+  assert.equal(F.reservePlan(removed,today,today).pending,0);
+  const undone=O.undo(removed,'batch-4');
+  assert.deepEqual(undone.transactions,withYield.transactions);
+  assert.equal(F.reservePlan(undone,today,today).pending,10000);
+  const reconcile=operation('reconcile',{date:today,targetCents:100000,items:[
+    {type:'investmentMove',investmentId:'r',movement:'yield',amountCents:2500}
+  ]});
+  await assert.rejects(prepare(source,await envelope(source,[reconcile])),/inválida na conciliação/);
+});

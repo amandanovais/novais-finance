@@ -494,13 +494,28 @@ window.V2 = (() => {
       ]) + repayments);
 
     set('v2ReserveHistory',list(plan.history.toReversed().map(row=>{
-      const description = row.type==='withdraw' ? 'Saque' : row.reserveRepayment ? 'Devolução' : 'Aporte';
-      return '<div class="reserve-row"><span><strong>' + text(description) + '</strong> · ' + text(names.get(String(row.investmentId)) || 'Investimento') +
+      return '<div class="reserve-row"><span><strong>' + text(investmentMovementLabel(row)) + '</strong> · ' + text(names.get(String(row.investmentId)) || 'Investimento') +
         ' · <small>' + text(dateFmt(row.date)) + '</small></span><strong>' + text(money(F.cents(row.amount))) + '</strong></div>' +
         ((row.type==='aport' && row.reserveRepayment) ? '<p>Valor abatido do que faltava devolver ' + text(money(row.repaid)) + '.</p>' : '') +
         button('Editar movimentação','editInvestmentMove',row.id) +
         (row.type==='aport' ? button(row.reserveRepayment ? 'Voltar a aporte comum' : 'Marcar como devolução','reserveClassify',row.id) : '');
     }),'Nenhuma movimentação registrada na reserva.'));
+  }
+
+  function investmentMovementLabel(row) {
+    if (row.type==='yield') return 'Rendimento aplicado';
+    if (row.type==='withdraw') return 'Resgate';
+    return row.reserveRepayment ? 'Devolução à reserva' : 'Aporte';
+  }
+
+  function investmentHistory(investmentId) {
+    const history=S.investMovements.filter(row=>String(row.investmentId)===String(investmentId) && F.validDate(row.date))
+      .sort((a,b)=>F.compare(b,a));
+    if (!history.length) return '';
+    return '<details class="investment-history"><summary>Ver movimentações</summary>'+list(history.map(row=>
+      '<div class="reserve-row"><span>'+text(investmentMovementLabel(row)+' · '+dateFmt(row.date))+
+      '</span><strong>'+text(money(F.cents(row.amount)))+'</strong></div>'+
+      button('Editar movimentação','editInvestmentMove',row.id)))+'</details>';
   }
 
   async function classifyReserveRepayment(id) {
@@ -523,17 +538,19 @@ window.V2 = (() => {
     if (!pair) throw new Error('Não encontrei um único lançamento do Extrato ligado a essa movimentação.');
     investmentEdit = pair;
     const { movement, transaction, investment } = pair;
-    const label = movement.type==='withdraw' ? 'Resgate' : movement.reserveRepayment ? 'Devolução à reserva' : 'Aporte';
+    const label = investmentMovementLabel(movement);
     const form = byId('v2InvestmentEditForm');
-    byId('v2InvestmentEditAsset').textContent = investment ? label+' · '+investment.name : transaction.desc;
+    byId('v2InvestmentEditAsset').textContent = investment ? label+' · '+investment.name : transaction?.desc || label;
     form.elements.amount.value = Math.abs(F.cents(movement.amount))/100;
     form.elements.date.max = td();
     form.elements.date.value = movement.date;
-    form.elements.notes.value = movement.notes ?? transaction.notes ?? '';
+    form.elements.notes.value = movement.notes ?? transaction?.notes ?? '';
+    form.elements.asYield.checked = false;
+    byId('v2InvestmentYieldOption').hidden = movement.type!=='aport' || !investment;
     byId('v2InvestmentEditDialog').showModal();
   }
 
-  async function reviewInvestmentEdit(form) {
+  async function reviewInvestmentEdit(form, remove=false) {
     const draft = investmentEdit;
     if (!draft) return;
     const expected = snapshot();
@@ -542,14 +559,20 @@ window.V2 = (() => {
     if (!current || !Store.same(current.movement,draft.movement) || !Store.same(current.transaction,draft.transaction))
       throw new Error('A movimentação mudou em outro dispositivo. Abra a edição novamente.');
     const notes = value(form,'notes').trim();
-    const priorNotes = draft.movement.notes ?? draft.transaction.notes ?? '';
-    const result = await makePlan([{type:'editInvestmentMove',movementId,amountCents:amount(form),
-      date:value(form,'date'),...(notes!==priorNotes ? {notes} : {})}],expected);
+    const priorNotes = draft.movement.notes ?? draft.transaction?.notes ?? '';
+    const asYield = form.elements.asYield.checked;
+    const operation = remove ? {type:'removeInvestmentMove',movementId} :
+      {type:'editInvestmentMove',movementId,amountCents:amount(form),date:value(form,'date'),
+        ...(notes!==priorNotes ? {notes} : {}),...(asYield ? {asYield:true} : {})};
+    const result = await makePlan([operation],expected);
     if (investmentEdit!==draft || !byId('v2InvestmentEditDialog').open) return;
+    const historyId = result.state.v2.history.at(-1).id;
     preview(result.summary,async()=>{
       await saveState(result.state,expected);
       byId('v2InvestmentEditDialog').close();
-      showToast('Movimentação atualizada no Extrato e no investimento.');
+      showToast(remove ? 'Movimentação excluída. Você pode desfazer pelo histórico.' :
+        asYield || draft.movement.type==='yield' ? 'Rendimento registrado no investimento.' :
+        'Movimentação atualizada no Extrato e no investimento.',()=>void guarded(()=>undoAction(historyId)));
     });
   }
 
@@ -1082,6 +1105,7 @@ window.V2 = (() => {
     },
     planPanel:openPlan,
     editInvestmentMove:id=>openInvestmentEditor({movementId:id}),
+    removeInvestmentEdit:()=>reviewInvestmentEdit(byId('v2InvestmentEditForm'),true),
     reserveClassify:classifyReserveRepayment,
     clearReserveSalary:()=>{
       byId('v2ReserveSalary').reset();
@@ -1224,7 +1248,7 @@ window.V2 = (() => {
       reserveRepayment:movement==='aport',...(notes?{desc:notes}:{})}],{review:true,onSuccess:()=>{
       form.elements.amount.value='';
       form.elements.notes.value='';
-      showToast('Movimentação registrada no extrato e na reserva.');
+      showToast(movement==='yield' ? 'Rendimento registrado na reserva.' : 'Movimentação registrada no extrato e na reserva.');
     }});
   });
   submit('v2JointForm',async form=>{
@@ -1394,5 +1418,12 @@ window.V2 = (() => {
   }
   return { render, renderCards, renderClosing, renderWeeklyPreviews, panel, togglePrivacy, clearSession, openChatGPT, clearMove:()=>{move=null;render();},
     applyMove:()=>void guarded(applyMove), reviewStatement:()=>void guarded(reviewStatement),
-    editInvestmentTransaction:id=>void guarded(()=>openInvestmentEditor({transactionId:id})) };
+    editInvestmentTransaction:id=>void guarded(()=>openInvestmentEditor({transactionId:id})),
+    investmentHistory,
+    recordInvestmentYield:(investmentId,value,date,notes)=>void guarded(()=>local([{
+      type:'investmentMove',movement:'yield',investmentId,amountCents:F.cents(value),date,...(notes ? {desc:notes} : {})
+    }],{review:true,onSuccess:()=>{
+      closeModal('investMoveModal');
+      showToast('Rendimento registrado no investimento.');
+    }})) };
 })();
