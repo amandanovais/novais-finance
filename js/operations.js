@@ -13,6 +13,7 @@
     reconcile: ['owner', 'targetCents', 'date', 'items'],
     transfer: ['owner', 'toOwner', 'desc', 'amountCents', 'date'],
     investmentMove: ['owner', 'investmentId', 'movement', 'desc', 'amountCents', 'date', 'reserveRepayment'],
+    editInvestmentMove: ['movementId', 'amountCents', 'date', 'notes'],
     createBudget: ['category', 'amountCents', 'period', 'thresholds'],
     createGoal: ['desc', 'amountCents', 'date', 'owner'],
     updatePlan: ['marginCents', 'weeklyCapCents', 'weeklyLivingCents', 'reserveCents', 'cycle']
@@ -49,6 +50,40 @@
     delete state.streakRecordDate;
     const bytes = new TextEncoder().encode(canonical(Store.clean(state)));
     return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  }
+
+  function investmentPair(state, { movementId, transactionId } = {}) {
+    const transactions = state.transactions || [];
+    const moves = state.investMovements || [];
+    const investments = new Map((state.investments || []).map(asset=>[String(asset.id),asset]));
+    const unique = rows => rows.length===1 ? rows[0] : null;
+    const linked = new Set(transactions.filter(row=>row.investmentMoveId).map(row=>String(row.investmentMoveId)));
+    const legacyMatch = (move, tx) => {
+      const asset = investments.get(String(move.investmentId));
+      if (!asset || tx.investmentMoveId || tx.invoiceRef || tx.transferId || tx.category!=='investimento' || tx.date!==move.date)
+        return false;
+      const labels = move.type==='withdraw' ? ['Resgate: '] : ['Aporte: ','Devolução à reserva: '];
+      return labels.some(prefix=>tx.desc===prefix+asset.name) && F.cents(tx.amount)===(move.type==='withdraw'?1:-1)*F.cents(move.amount)
+        && (tx.notes || '')===(move.notes || '');
+    };
+    let transaction = transactionId!=null ? unique(transactions.filter(row=>String(row.id)===String(transactionId))) : null;
+    if (transactionId!=null && !transaction) return null;
+    const requestedMove = movementId ?? transaction?.investmentMoveId;
+    const movement = requestedMove!=null ? unique(moves.filter(row=>String(row.id)===String(requestedMove))) :
+      transaction && unique(moves.filter(row=>!linked.has(String(row.id)) && legacyMatch(row,transaction)));
+    if (!movement || movement.id==null || !['withdraw','aport'].includes(movement.type)) return null;
+    const links = transactions.filter(row=>row.investmentMoveId && String(row.investmentMoveId)===String(movement.id));
+    if (links.length) {
+      if (links.length!==1 || (transaction && transaction!==links[0])) return null;
+      transaction = links[0];
+    } else {
+      const candidate = unique(transactions.filter(row=>legacyMatch(movement,row)));
+      if (!candidate || (transaction && transaction!==candidate) ||
+        moves.filter(row=>!linked.has(String(row.id)) && legacyMatch(row,candidate)).length!==1) return null;
+      transaction = candidate;
+    }
+    const investment = investments.get(String(movement.investmentId));
+    return transaction.id!=null ? { movement, transaction, investment } : null;
   }
 
   function prepare(input, file, { today, categories, currentRevision, now = Date.now() }) {
@@ -203,6 +238,24 @@
         ...(op.reserveRepayment ? { reserveRepayment:true } : {}),
         date: op.date, amount: op.amountCents / 100, notes: op.desc, createdAt: now });
       describe(op.reserveRepayment ? 'Devolução à reserva' : isAport ? 'Aporte' : 'Resgate', investment.name, amount, op.date);
+    } else if (op.type === 'editInvestmentMove') {
+      const pair = investmentPair(state,{movementId:required(op,'movementId')});
+      assert(pair, 'Não encontrei um único lançamento do Extrato ligado a essa movimentação.');
+      const { movement, transaction, investment } = pair;
+      const { amountCents, date, notes } = op;
+      assert(money(amountCents,1) && F.validDate(date) && date<=today, 'Informe um valor positivo e uma data até hoje.');
+      assert(notes==null || typeof notes==='string' && notes.length<=160 && (!notes.trim() || cleanText(notes)),
+        'Informe uma observação válida de até 160 caracteres.');
+      const before = [F.brl(F.cents(movement.amount)),movement.date].join(' · ');
+      const signed = movement.type==='withdraw' ? amountCents : -amountCents;
+      const changes = { date, ...(present(op,'notes') ? { notes:notes?.trim() || '' } : {}) };
+      const next = { ...movement, ...changes, amount:amountCents/100 };
+      const linkedTransaction = { ...transaction, ...changes, amount:signed/100, investmentMoveId:movement.id };
+      assert(!same(movement,next) || !same(transaction,linkedTransaction), 'A movimentação já está atualizada.');
+      Object.assign(movement,next);
+      Object.assign(transaction,linkedTransaction);
+      describe('Editar movimentação · '+(investment?.name || transaction.desc),
+        before+' → '+F.brl(amountCents)+' · '+date+(present(op,'notes') ? ' · '+(changes.notes || 'Sem observação') : ''),null);
     } else if (op.type === 'createBudget') {
       assert(op.category && money(op.amountCents, 1) && ['monthly','weekly','cycle'].includes(op.period), 'Orçamento inválido.');
       const thresholds = op.thresholds || [50,75,90,100];
@@ -306,5 +359,5 @@
     return state;
   }
 
-  return { schema, revision, prepare, undo };
+  return { schema, revision, prepare, undo, investmentPair };
 });

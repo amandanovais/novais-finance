@@ -148,3 +148,50 @@ test('salvar e desfazer verba semanal só altera a configuração da previsão',
   assert.deepEqual(prepared.state.transactions,S.decode(original).transactions);
   assert.equal(O.undo(prepared.state,'batch-1').v2.weeklyLivingCents,undefined);
 });
+
+test('editar devolução mantém os identificadores e atualiza caixa, investimento e dívida em conjunto',async()=>{
+  const source={initialBalance:300,investments:{asset:{id:'r',name:'Reserva de teste',isReserve:true,amount:1000}},
+    investMovements:{
+      savedDraw:{id:'draw',investmentId:'r',type:'withdraw',date:'2026-06-05',amount:200},
+      savedReturn:{id:'back',investmentId:'r',type:'aport',date:today,amount:100,reserveRepayment:true,extra:true}
+    },transactions:{
+      postedDraw:{id:'tx-draw',investmentMoveId:'draw',date:'2026-06-05',amount:200,kind:'withdrawal',confirmed:true},
+      postedReturn:{id:'tx-back',investmentMoveId:'back',date:today,amount:-100,kind:'contribution',confirmed:true}
+    }};
+  const baseline=S.decode(source);
+  const op=operation('editInvestmentMove',{movementId:'back',date:'2026-06-07',amountCents:12500,notes:'Conferido no banco'});
+  const {state}=await prepare(source,await envelope(source,[op]));
+  const updated=S.encodeChanges(source,baseline,state);
+  assert.deepEqual(Object.keys(updated.investMovements),Object.keys(source.investMovements));
+  assert.deepEqual(Object.keys(updated.transactions),Object.keys(source.transactions));
+  assert.equal(updated.transactions.postedReturn.amount,-125);
+  assert.equal(updated.transactions.postedReturn.date,'2026-06-07');
+  assert.equal(updated.transactions.postedReturn.notes,'Conferido no banco');
+  assert.equal(updated.investMovements.savedReturn.notes,'Conferido no banco');
+  assert.equal(updated.investMovements.savedReturn.extra,true);
+  assert.equal(updated.investMovements.savedReturn.reserveRepayment,true);
+  assert.equal(F.ledger(state,today,today).current,37500);
+  assert.equal(F.reservePlan(state,today,today).pending,7500);
+  assert.equal(F.investmentAmount(state,state.investments[0],today),92500);
+  const undone=O.undo(state,'batch-1');
+  assert.ok(S.same(undone.transactions,baseline.transactions));
+  assert.ok(S.same(undone.investMovements,baseline.investMovements));
+});
+
+test('edição reconhece um resgate antigo e recusa vínculo ambíguo ou data futura',async()=>{
+  const move={id:'old',investmentId:'r',type:'withdraw',date:'2026-06-04',amount:100};
+  const tx={id:'legacy',desc:'Resgate: Fundo de teste',category:'investimento',date:move.date,amount:100,confirmed:true};
+  const source={investments:[{id:'r',name:'Fundo de teste',amount:500}],investMovements:[move],transactions:[tx]};
+  assert.equal(O.investmentPair(source,{transactionId:'legacy'}).movement,move);
+  const op=operation('editInvestmentMove',{movementId:'old',amountCents:11525,date:today});
+  const {state}=await prepare(source,await envelope(source,[op]));
+  assert.equal(state.transactions.length,1);
+  assert.equal(state.transactions[0].id,'legacy');
+  assert.equal(state.transactions[0].amount,115.25);
+  assert.equal(state.transactions[0].investmentMoveId,'old');
+  for (const ambiguous of [{...source,transactions:[tx,{...tx,id:'other'}]},
+    {...source,investMovements:[move,{...move,id:'other'}]}]) {
+    await assert.rejects(prepare(ambiguous,await envelope(ambiguous,[op])),/único lançamento/);
+  }
+  await assert.rejects(prepare(source,await envelope(source,[{...op,date:'2026-06-09'}])),/até hoje/);
+});
