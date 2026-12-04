@@ -352,9 +352,26 @@ body[data-page]:not([data-page="Tx"]) .plan-tabs button[aria-pressed="false"] {
 .weekly-preview .weekly-warning { color:var(--red); }
 .tx-weekly-note {
   margin:0 20px .75rem;
-  color:var(--text3);
+  padding:.55rem .65rem;
+  background:var(--purple-bg);
+  border:1px solid var(--border);
+  border-radius:.65rem;
+  color:var(--text2);
   font-size:.8rem;
   line-height:1.45;
+}
+.tx-weekly-note p { margin:0; }
+.tx-weekly-note button {
+  min-height:2.75rem;
+  padding:.3rem .65rem;
+  margin-top:.35rem;
+  background:var(--surface);
+  border:1px solid var(--purple);
+  border-radius:.5rem;
+  color:var(--purple2);
+  font:inherit;
+  font-weight:700;
+  cursor:pointer;
 }
 .month-sum-balance.has-weekly-scenarios > dd { flex-basis:100%; }
 .day-header.has-weekly-scenarios { display:block; }

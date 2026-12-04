@@ -308,7 +308,7 @@
   }
   const livingCategories = new Set(['alimentacao','restaurantes','delivery','transporte','lazer','compras']);
   const weekStart = date => plusDays(date,-((new Date(day(date)).getUTCDay()+6)%7));
-  const livingLimit = state => Number.isSafeInteger(state.v2?.weeklyLivingCents) ?
+  const weeklyLivingLimit = state => Number.isSafeInteger(state.v2?.weeklyLivingCents) ?
     Math.max(0,state.v2.weeklyLivingCents) : 0;
   function livingAmount(row, card) {
     if (!validDate(row.date) || !livingCategories.has(row.category)) return 0;
@@ -342,7 +342,7 @@
   }
   function weeklyLiving(state,date,today,{draft,card=false,excludePurchase}={}) {
     const start = weekStart(date), end = plusDays(start,6);
-    const limit = livingLimit(state);
+    const limit = weeklyLivingLimit(state);
     const living = limit ? livingSpending(state,today,state.transactions || [],excludePurchase).get(start) : null;
     const rawSpent = living?.spent || 0;
     const total = rawSpent+(living?.planned || 0);
@@ -356,7 +356,7 @@
       added,afterLeft:Math.max(0,limit-after),afterOver:Math.max(0,after-limit)};
   }
   function livingProvisions(state,today,until,recorded) {
-    const limit = livingLimit(state);
+    const limit = weeklyLivingLimit(state);
     if (!limit || until<today) return [];
     const spending = livingSpending(state,today,recorded);
 
@@ -684,6 +684,6 @@
   }
   return { cents, brl, validDate, monthlyDate, monthlyPlannedRows, installmentPlannedRows, plusDays, plusMonths, monthEnd, daysBetween, split, installment, invoiceCycle,
     cardInstallments, invoiceEntries, statementCardBills, agreements, kind, internal, realized, compare, unit, startBalance, ledger,
-    cashWindow, closingBalances, statementMonth, weeklyLiving, tripBudgetProvisions, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan,
+    cashWindow, closingBalances, statementMonth, weeklyLiving, weeklyLivingLimit, tripBudgetProvisions, monthly, categorySpend, noSpendDays, investmentAmount, isReserveInvestment, reservePlan,
     cashAfterReserve, cardLimitAvailable, cardPaymentDate, cardBuyingPower, wealthHistory, months };
 });
