@@ -91,9 +91,9 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .workspace-tabs [aria-pressed="true"] { color:var(--purple2); border-color:currentColor; }
 .workspace-fields, .workspace-actions { margin:.8rem 0; }
 .workspace-actions { display:flex; flex-wrap:wrap; }
-.workspace-page label { display:flex; flex-direction:column; gap:.35rem; color:var(--text2); font-size:.92rem; line-height:1.4; }
+.workspace-page label, .workspace-dialog label { display:flex; flex-direction:column; gap:.35rem; color:var(--text2); font-size:.92rem; line-height:1.4; }
 .workspace-page label.workspace-check { flex-direction:row; align-items:center; min-height:2.75rem; }
-.workspace-page label input:not([type="checkbox"]), .workspace-page select, .workspace-page textarea {
+.workspace-page label input:not([type="checkbox"]), .workspace-page select, .workspace-page textarea, .workspace-dialog label input {
   width:100%; min-height:2.75rem; background:var(--bg2); color:var(--text); border:1px solid var(--border2); border-radius:.6rem; padding:.45rem; font:inherit; font-size:1rem;
 }
 .workspace-page input[type="checkbox"] { width:1.05rem; height:1.05rem; accent-color:var(--green); }

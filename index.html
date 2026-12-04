@@ -9,10 +9,10 @@
 <meta name="theme-color" content="#00C853">
 <title>NovAI$</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="./js/finance.js?v=20261204-verba-visivel"></script>
-<script src="./js/storage.js?v=20261204-verba-visivel"></script>
-<script src="./js/operations.js?v=20261204-verba-visivel"></script>
-<script src="./js/statements.js?v=20261204-verba-visivel"></script>
+<script src="./js/finance.js?v=20261204-editar-reserva"></script>
+<script src="./js/storage.js?v=20261204-editar-reserva"></script>
+<script src="./js/operations.js?v=20261204-editar-reserva"></script>
+<script src="./js/statements.js?v=20261204-editar-reserva"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -662,7 +662,7 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
 @media(max-width:390px){.closing-row-main{grid-template-columns:minmax(0,1fr) 105px 30px}.closing-row-sub{grid-template-columns:1fr 1fr}.closing-row-sub .closing-status{grid-column:1/-1}.closing-grid{grid-template-columns:1fr}}
 
 </style>
-<link rel="stylesheet" href="./v2.css?v=20261204-verba-visivel">
+<link rel="stylesheet" href="./v2.css?v=20261204-editar-reserva">
 </head>
 <body data-theme="dark" data-page="Home">
 
@@ -1321,6 +1321,19 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   <h2 id="v2ReviewTitle">Revisar alterações</h2><p id="v2ReviewNote"></p><ol id="v2ReviewList"></ol>
   <div class="workspace-actions"><button type="button" id="v2ConfirmReview">Confirmar</button><button type="button" onclick="document.getElementById('v2ReviewDialog').close()">Cancelar</button></div>
 </dialog>
+<dialog id="v2InvestmentEditDialog" class="workspace-dialog" aria-labelledby="v2InvestmentEditTitle">
+  <h2 id="v2InvestmentEditTitle">Editar movimentação</h2>
+  <p id="v2InvestmentEditAsset"></p>
+  <form id="v2InvestmentEditForm" class="workspace-fields">
+    <label>Valor (R$)<input name="amount" type="number" min=".01" step=".01" inputmode="decimal" required></label>
+    <label>Data da movimentação<input name="date" type="date" required></label>
+    <label>Observação (opcional)<input name="notes" maxlength="160"></label>
+    <div class="workspace-actions">
+      <button type="submit">Revisar alteração</button>
+      <button type="button" onclick="document.getElementById('v2InvestmentEditDialog').close()">Cancelar</button>
+    </div>
+  </form>
+</dialog>
 
 </div><!-- /app-container -->
 
@@ -1457,8 +1470,8 @@ textarea.form-input{resize:none;min-height:60px;font-size:13px}
   <div class="modal-handle"></div>
   <div class="modal-title">Detalhes<div class="modal-close" onclick="closeModal('detailModal')">✕</div></div>
   <div id="detailContent"></div>
-  <button class="btn-secondary" onclick="editFromDetail()" style="background:var(--blue-bg);color:var(--blue);border-color:rgba(68,138,255,.3)">✏️ Editar transação</button>
-  <button class="btn-danger" onclick="deleteFromDetail()">🗑️ Mover para lixeira</button>
+  <button class="btn-secondary" id="detailEditBtn" onclick="editFromDetail()" style="background:var(--blue-bg);color:var(--blue);border-color:rgba(68,138,255,.3)">✏️ Editar transação</button>
+  <button class="btn-danger" id="detailTrashBtn" onclick="deleteFromDetail()">🗑️ Mover para lixeira</button>
   <button class="btn-danger" id="groupDelBtn" style="display:none;background:var(--yellow-bg);color:var(--yellow);border-color:rgba(255,215,64,.3);margin-top:6px" onclick="deleteGroupFromDetail()">🗑️ Apagar todas parcelas</button>
 </div></div>
 
@@ -2808,10 +2821,16 @@ function renderEditCatPick() {
   }).join('');
 }
 
+function hasInvestmentLink(tx) {
+  return !!tx?.investmentMoveId || (tx?.category==='investimento' &&
+    !!NovaisOperations.investmentPair(S,{transactionId:tx.id}));
+}
+
 function openEditModal(id) {
   const tx=S.transactions.find(t=>t.id===id);
-  if (tx?.invoiceRef || tx?.transferId || tx?.investmentMoveId || tx?.owner==='joint') return showToast('Abra o registro vinculado para ajustar esta movimentação.');
   if (!tx) return;
+  if (hasInvestmentLink(tx)) return V2.editInvestmentTransaction(id);
+  if (tx.invoiceRef || tx.transferId || tx.owner==='joint') return showToast('Abra o registro vinculado para ajustar esta movimentação.');
   editModalId   = id;
   editModalType = tx.type||(tx.amount>0?'income':'expense');
   editModalCat  = tx.category||'outros';
@@ -2908,7 +2927,11 @@ function saveEdit() {
   showToast(`"${desc}" atualizado!`);
 }
 
-function editFromDetail()  { closeModal('detailModal'); setTimeout(()=>openEditModal(detailId),250); }
+function editFromDetail()  {
+  const id=detailId;
+  closeModal('detailModal');
+  setTimeout(()=>openEditModal(id),250);
+}
 function deleteFromEdit()  { closeModal('editModal');   setTimeout(()=>deleteTx(editModalId),200); }
 
 // ═══════════════════════════════════════════════════════════════
@@ -2928,7 +2951,7 @@ function confirmReceipt(id) {
 function deleteTx(id){
   const tx=S.transactions.find(t=>t.id===id);
   if(!tx)return;
-  if (tx.invoiceRef || tx.transferId || tx.investmentMoveId) return showToast('Use a fatura, o investimento ou o histórico vinculado para desfazer.');
+  if (tx.invoiceRef || tx.transferId || hasInvestmentLink(tx)) return showToast('Use a fatura, o investimento ou o histórico vinculado para desfazer.');
 
   // Se tem groupId (parcelado ou mensal), pergunta o que apagar
   if(tx.groupId){
@@ -3056,6 +3079,9 @@ function openDetail(id) {
   if (tx.lastEdit) h+=`<div style="padding:12px;background:var(--surface2);border-radius:10px;margin-bottom:12px;font-size:11px;color:var(--text3)">📝 Editado em ${new Date(tx.lastEdit.editedAt).toLocaleString('pt-BR')}</div>`;
 
   document.getElementById('detailContent').innerHTML=h;
+  const investmentLinked=hasInvestmentLink(tx);
+  document.getElementById('detailEditBtn').textContent=investmentLinked?'Editar movimentação':'✏️ Editar transação';
+  document.getElementById('detailTrashBtn').style.display=investmentLinked?'none':'';
   document.getElementById('groupDelBtn').style.display=tx.groupId?'block':'none';
   openModal('detailModal');
 }
@@ -5469,6 +5495,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <button class="btn-primary" onclick="saveObjective()">💾 Salvar meta</button>
   <button class="btn-danger" id="objDeleteBtn" style="display:none" onclick="deleteObjective()">🗑️ Excluir meta</button>
 </div></div>
-<script src="./js/workspace.js?v=20261204-verba-visivel"></script>
+<script src="./js/workspace.js?v=20261204-editar-reserva"></script>
 </body>
 </html>

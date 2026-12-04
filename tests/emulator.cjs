@@ -329,7 +329,43 @@ async function main() {
     await confirm(a);
     await b.waitForFunction(()=>S.investMovements.some(row=>row.reserveRepayment === true));
     assert.match(await a.locator('#v2ReserveSummary').innerText(),/Já sacado e ainda a devolver\s+R\$\s0,00/);
+    const recordedReturn = await b.evaluate(()=>{
+      const movement=S.investMovements.find(row=>row.reserveRepayment===true);
+      return {id:movement.id,tx:S.transactions.find(row=>row.investmentMoveId===movement.id).id,balance:curBal()};
+    });
+    await a.evaluate(()=>{ S.currentYear=2026; S.currentMonth=11; });
+    await nav.getByRole('button',{name:'Extrato',exact:true}).click();
+    await a.getByRole('button',{name:/Lista/}).click();
+    await a.locator('#txList [data-date="2026-12-05"] .tx-card').filter({hasText:'Aporte: Reserva fictícia'}).click();
+    await a.locator('#detailModal').getByRole('button',{name:'Editar movimentação'}).click();
+    const editMovement = a.getByRole('dialog',{name:'Editar movimentação'});
+    assert.equal(await editMovement.getByLabel('Valor (R$)',{exact:true}).inputValue(),'150');
+    assert.equal(await editMovement.getByLabel('Data da movimentação').inputValue(),'2026-12-05');
+    await editMovement.getByLabel('Valor (R$)',{exact:true}).fill('125');
+    if (process.env.NOVAIS_CAPTURE_DIR) {
+      await a.screenshot({path:resolve(process.env.NOVAIS_CAPTURE_DIR,'novais-editar-reserva-celular.png'),animations:'disabled'});
+    }
+    await editMovement.getByRole('button',{name:'Revisar alteração'}).click();
+    const editReview = a.getByRole('dialog',{name:'Revisar alterações'});
+    assert.match(await editReview.innerText(),/150,00.*125,00/);
+    assert.equal(await b.evaluate(id=>S.investMovements.find(row=>row.id===id).amount,recordedReturn.id),150);
+    await editReview.getByRole('button',{name:'Confirmar',exact:true}).click();
+    await b.waitForFunction(id=>S.investMovements.find(row=>row.id===id).amount===125,recordedReturn.id);
+    await editMovement.waitFor({state:'hidden'});
+    assert.equal(await b.evaluate(id=>S.transactions.find(row=>row.id===id).amount,recordedReturn.tx),-125);
+    assert.equal(await b.evaluate(()=>curBal()),recordedReturn.balance+25);
+    assert.equal(await b.evaluate(()=>getInvestmentCurrentAmount(S.investments[0])),575);
+    await nav.getByRole('button',{name:'Mais',exact:true}).click();
+    await a.getByRole('button',{name:'Plano da reserva',exact:true}).click();
+    assert.match(await a.locator('#v2ReserveSummary').innerText(),/Já sacado e ainda a devolver\s+R\$\s25,00/);
     await a.getByText('Ver movimentações',{exact:true}).click();
+    await a.locator('#v2ReserveHistory li').filter({hasText:'Devolução'}).getByRole('button',{name:'Editar movimentação'}).click();
+    await editMovement.getByLabel('Valor (R$)',{exact:true}).fill('150');
+    await editMovement.getByRole('button',{name:'Revisar alteração'}).click();
+    await editReview.getByRole('button',{name:'Confirmar',exact:true}).click();
+    await b.waitForFunction(id=>S.investMovements.find(row=>row.id===id).amount===150,recordedReturn.id);
+    await editMovement.waitFor({state:'hidden'});
+    assert.equal(await b.evaluate(id=>S.transactions.filter(row=>row.investmentMoveId===id).length,recordedReturn.id),1);
     assert.match(await a.locator('#v2ReserveHistory').innerText(),/Valor abatido.*150,00/);
     const balance = await b.evaluate(()=>curBal());
     await a.getByRole('button',{name:'Voltar a aporte comum'}).click();

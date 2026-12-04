@@ -47,6 +47,7 @@ window.V2 = (() => {
   const categories = () => getAllCats().filter(row => !['fatura','investimento'].includes(row.id)).map(c => [c.id, c.name]);
   let activePanel = 'Cash';
   let chart, chartSignature, move, buy, statement = [], reconItems = [], pending;
+  let investmentEdit;
   const options = {
     balances: 'Saldos', transactions: 'Transações, receitas e despesas', categories: 'Categorias',
     cards: 'Cartões, faturas e parcelas', agreements: 'Acordos', investments: 'Investimentos',
@@ -497,6 +498,7 @@ window.V2 = (() => {
       return '<div class="reserve-row"><span><strong>' + text(description) + '</strong> · ' + text(names.get(String(row.investmentId)) || 'Investimento') +
         ' · <small>' + text(dateFmt(row.date)) + '</small></span><strong>' + text(money(F.cents(row.amount))) + '</strong></div>' +
         ((row.type==='aport' && row.reserveRepayment) ? '<p>Valor abatido do que faltava devolver ' + text(money(row.repaid)) + '.</p>' : '') +
+        button('Editar movimentação','editInvestmentMove',row.id) +
         (row.type==='aport' ? button(row.reserveRepayment ? 'Voltar a aporte comum' : 'Marcar como devolução','reserveClassify',row.id) : '');
     }),'Nenhuma movimentação registrada na reserva.'));
   }
@@ -510,6 +512,45 @@ window.V2 = (() => {
     else movement.reserveRepayment=true;
     preview([(row.reserveRepayment ? 'Voltar a aporte comum' : 'Marcar como devolução') + ' · ' +
       money(F.cents(row.amount)) + ' · ' + dateFmt(row.date)],()=>saveState(state,expected));
+  }
+
+  function openInvestmentEditor(locator) {
+    if (document.body.classList.contains('private-values')) {
+      showToast('Toque em Mostrar valores para editar esta movimentação.');
+      return;
+    }
+    const pair = O.investmentPair(Store.decode(snapshot()),locator);
+    if (!pair) throw new Error('Não encontrei um único lançamento do Extrato ligado a essa movimentação.');
+    investmentEdit = pair;
+    const { movement, transaction, investment } = pair;
+    const label = movement.type==='withdraw' ? 'Resgate' : movement.reserveRepayment ? 'Devolução à reserva' : 'Aporte';
+    const form = byId('v2InvestmentEditForm');
+    byId('v2InvestmentEditAsset').textContent = investment ? label+' · '+investment.name : transaction.desc;
+    form.elements.amount.value = Math.abs(F.cents(movement.amount))/100;
+    form.elements.date.max = td();
+    form.elements.date.value = movement.date;
+    form.elements.notes.value = movement.notes ?? transaction.notes ?? '';
+    byId('v2InvestmentEditDialog').showModal();
+  }
+
+  async function reviewInvestmentEdit(form) {
+    const draft = investmentEdit;
+    if (!draft) return;
+    const expected = snapshot();
+    const movementId = String(draft.movement.id);
+    const current = O.investmentPair(Store.decode(expected),{movementId});
+    if (!current || !Store.same(current.movement,draft.movement) || !Store.same(current.transaction,draft.transaction))
+      throw new Error('A movimentação mudou em outro dispositivo. Abra a edição novamente.');
+    const notes = value(form,'notes').trim();
+    const priorNotes = draft.movement.notes ?? draft.transaction.notes ?? '';
+    const result = await makePlan([{type:'editInvestmentMove',movementId,amountCents:amount(form),
+      date:value(form,'date'),...(notes!==priorNotes ? {notes} : {})}],expected);
+    if (investmentEdit!==draft || !byId('v2InvestmentEditDialog').open) return;
+    preview(result.summary,async()=>{
+      await saveState(result.state,expected);
+      byId('v2InvestmentEditDialog').close();
+      showToast('Movimentação atualizada no Extrato e no investimento.');
+    });
   }
 
   function renderTripBudgetInput() {
@@ -783,6 +824,7 @@ window.V2 = (() => {
     byId('privacyBtn').setAttribute('aria-label', byId('privacyBtn').textContent);
     byId('privacyBtn').setAttribute('aria-pressed',String(enabled));
     if (byId('v2ReviewDialog').open) byId('v2ReviewDialog').close();
+    if (byId('v2InvestmentEditDialog').open) byId('v2InvestmentEditDialog').close();
     byId('v2BuyResult').replaceChildren();
     byId('v2IncomeResult').replaceChildren();
     renderAll();
@@ -1039,6 +1081,7 @@ window.V2 = (() => {
       else if (id === 'More' || Object.hasOwn(shortcuts,id)) goPage(id);
     },
     planPanel:openPlan,
+    editInvestmentMove:id=>openInvestmentEditor({movementId:id}),
     reserveClassify:classifyReserveRepayment,
     clearReserveSalary:()=>{
       byId('v2ReserveSalary').reset();
@@ -1168,6 +1211,7 @@ window.V2 = (() => {
     byId(id).addEventListener('submit',event=>{ event.preventDefault(); void guarded(()=>task(event.currentTarget)); });
   }
   submit('v2ContextForm', exportContext);
+  submit('v2InvestmentEditForm',reviewInvestmentEdit);
   submit('v2ReserveSalary',renderReservePlanner);
   byId('v2ReserveSalary').addEventListener('input',renderReservePlanner);
   submit('v2ReserveForm', form=>{
@@ -1329,8 +1373,11 @@ window.V2 = (() => {
   byId('v2ReconcileItem').elements.date.value=td();
   if (localStorage.getItem('novais_private')==='1') togglePrivacy();
   function clearSession() {
-    move=null; buy=null; pending=null; reconItems=[]; statement=[];
+    move=null; buy=null; pending=null; investmentEdit=null; reconItems=[]; statement=[];
     if (byId('v2ReviewDialog').open) byId('v2ReviewDialog').close();
+    if (byId('v2InvestmentEditDialog').open) byId('v2InvestmentEditDialog').close();
+    byId('v2InvestmentEditForm').reset();
+    byId('v2InvestmentEditAsset').replaceChildren();
     for (const id of ['v2BuyResult','v2IncomeResult','v2ReconcileItems','v2ReconcileTotals','v2ReconcileHistory',
       'v2ReviewList','v2History','v2StatementRows','v2AssistantMessage']) byId(id).replaceChildren();
     resetTripForm();
@@ -1346,5 +1393,6 @@ window.V2 = (() => {
     byId('v2ReviewStatement').hidden=true;
   }
   return { render, renderCards, renderClosing, renderWeeklyPreviews, panel, togglePrivacy, clearSession, openChatGPT, clearMove:()=>{move=null;render();},
-    applyMove:()=>void guarded(applyMove), reviewStatement:()=>void guarded(reviewStatement) };
+    applyMove:()=>void guarded(applyMove), reviewStatement:()=>void guarded(reviewStatement),
+    editInvestmentTransaction:id=>void guarded(()=>openInvestmentEditor({transactionId:id})) };
 })();
